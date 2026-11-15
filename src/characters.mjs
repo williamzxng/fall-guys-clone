@@ -1,10 +1,11 @@
 import * as THREE from './vendor/three.module.js';
 const sphere=new THREE.SphereGeometry(1,24,16),cylinder=new THREE.CylinderGeometry(1,1,1,32),ring=new THREE.TorusGeometry(1,.08,10,36);
-const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,8,24);
+const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,12,32);
 const lowBody=new THREE.CapsuleGeometry(.57,.68,5,16),lowSphere=new THREE.SphereGeometry(1,12,10),lowCap=new THREE.SphereGeometry(1,16,8,0,Math.PI*2,0,Math.PI/2);
 const capGeometry=new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2);
 const cone=new THREE.ConeGeometry(1,1,24);const cache=new Map(),patterns=new Map();
-function mat(color,roughness=1){const key=color+roughness;if(!cache.has(key))cache.set(key,new THREE.MeshStandardMaterial({color,roughness:1,metalness:0}));return cache.get(key);}
+const tones=new THREE.DataTexture(new Uint8Array([95,95,95,255,160,160,160,255,215,215,215,255,255,255,255,255]),4,1,THREE.RGBAFormat);tones.minFilter=tones.magFilter=THREE.LinearFilter;tones.needsUpdate=true;
+function mat(color){if(!cache.has(color))cache.set(color,new THREE.MeshToonMaterial({color,gradientMap:tones}));return cache.get(color);}
 function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
 function star(c,x,y,size){c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?size*.43:size;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}c.closePath();c.fill();}
 function skin(look){
@@ -20,16 +21,18 @@ function skin(look){
  case 'confetti':for(let i=0;i<70;i++){c.save();c.translate((i*67)%256,(i*109)%256);c.rotate(i*2.1);c.fillStyle=i%3?look.accent:'#fff7ef';c.fillRect(-3,-7,6,14);c.restore();}break;
  case 'gradient':{const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,look.accent);g.addColorStop(1,look.color);c.fillStyle=g;c.fillRect(0,0,256,256);break;}
  }
- const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshStandardMaterial({map,roughness:1,metalness:0});patterns.set(key,m);return m;
+ const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshToonMaterial({map,gradientMap:tones});patterns.set(key,m);return m;
 }
 export function createBean(look,isHero=false){
  // A small hierarchy: torso -> face/hat socket, shoulder pivots, hip pivots.
  const group=new THREE.Group(),pivot=new THREE.Group();group.add(pivot);
  const body=part(pivot,bodyGeometry,skin(look),0,1.15,0,1,1,.92);
+ const outlineColor=new THREE.Color(look.color).multiplyScalar(.48);const outlineMat=new THREE.MeshBasicMaterial({color:outlineColor,side:THREE.BackSide});
+ const outline=part(pivot,isHero?bodyGeometry:lowBody,outlineMat,0,1.15,0,1.025,1.018,.943);
  const head=new THREE.Group();pivot.add(head);
  const face=part(head,sphere,'#fffdf5',0,1.45,.475,.395,.36,.1);
  const eyes=[];
- for(const sign of [-1,1])eyes.push(part(head,sphere,'#25263d',sign*.14,1.48,.566,.049,.105,.022));
+ for(const sign of [-1,1]){eyes.push(part(head,sphere,'#25263d',sign*.14,1.48,.566,.049,.105,.022));if(isHero)part(head,sphere,'#ffffff',sign*.14-.011,1.515,.585,.013,.018,.006);}
  const arms=[],legs=[],feet=[];
  for(const sign of [-1,1]){
    const arm=new THREE.Group();arm.position.set(sign*.52,1.36,0);pivot.add(arm);
@@ -77,9 +80,9 @@ export function createBean(look,isHero=false){
    silhouetteMaterial=new THREE.MeshBasicMaterial({color:'#b6b4c5',transparent:true,opacity:.72,depthTest:false,depthWrite:false});
    for(const source of [body,...arms.flatMap(a=>a.children),...legs.flatMap(l=>l.children)]){const ghost=new THREE.Mesh(source.geometry,silhouetteMaterial);ghost.position.copy(source.position);ghost.scale.copy(source.scale);ghost.renderOrder=20;ghost.visible=false;source.parent.add(ghost);silhouette.push(ghost);}
  }
- pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial)o.castShadow=isHero;});
+ pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial){o.castShadow=isHero&&o!==outline;o.receiveShadow=o!==outline;}});
  if(!isHero)pivot.traverse(o=>{if(o.geometry===sphere)o.geometry=lowSphere;else if(o.geometry===bodyGeometry)o.geometry=lowBody;else if(o.geometry===capGeometry)o.geometry=lowCap;});
- group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial};return group;
+ group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,outlineMat};return group;
 }
-export function disposeBean(bean){const d=bean.userData;d.shadow.geometry.dispose();d.shadow.material.map.dispose();d.shadow.material.dispose();d.silhouetteMaterial?.dispose();}
+export function disposeBean(bean){const d=bean.userData;d.shadow.geometry.dispose();d.shadow.material.map.dispose();d.shadow.material.dispose();d.silhouetteMaterial?.dispose();d.outlineMat.dispose();}
 export function animateBeanExtra(model,time,speed=0){const d=model.userData;for(const eye of d.eyes)eye.scale.y=((time%4.7)<.11?.022:.105);if(d.propeller)d.propeller.rotation.y=time*(6+speed);}

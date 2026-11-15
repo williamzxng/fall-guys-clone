@@ -1,10 +1,6 @@
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // The camera starts behind +Z. Its screen-right direction is world -X.
 export function cameraRelativeInput(right,forward,yaw){return {x:-Math.sin(yaw)*forward-Math.cos(yaw)*right,z:Math.cos(yaw)*forward-Math.sin(yaw)*right};}
-export function tankInput(turn,forward,heading,dt){
- const angle=heading-clamp(turn,-1,1)*2.45*dt;
- return {x:Math.sin(angle)*forward,z:Math.cos(angle)*forward,heading:angle};
-}
 export function mouseOrbit(yaw,pitch,dx,dy,sensitivity=1){
  return {yaw:yaw+clamp(dx,-250,250)*.0028*sensitivity,pitch:clamp(pitch+clamp(dy,-200,200)*.0026*sensitivity,.08,1.12)};
 }

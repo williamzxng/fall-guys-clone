@@ -3,8 +3,8 @@ import { BEAN_SCALE, BEAN_HEIGHT, Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TR
 
 import {createBean,disposeBean,animateBeanExtra} from './characters.mjs';
 import {PartyAudio} from './audio.mjs';
-import {buildScenery} from './scenery.mjs';
-import {cameraRelativeInput,tankInput,mouseOrbit,orbitPosition,edgeOrbit} from './controls.mjs';
+import {buildScenery,skyTexture} from './scenery.mjs';
+import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from './controls.mjs';
 const audio=new PartyAudio();let scenery=null,sunLight=null,cameraDistance=13.5,customizing=false,mouseGrab=false,lastFootstep=0,captureFailed=false;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -17,13 +17,13 @@ if(!HATS.includes(appearance.hat))appearance.hat='none';
 if(!/^#[0-9a-f]{6}$/i.test(appearance.color))appearance.color=PRESETS[0].color;
 if(!/^#[0-9a-f]{6}$/i.test(appearance.accent))appearance.accent=PRESETS[0].accent;
 if(!PATTERNS.includes(appearance.pattern))appearance.pattern='solid';
-let preferences={sound:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,movement:'tank',...load('bean-bash-settings-v2',{})};
+let preferences={sound:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,...load('bean-bash-settings-v2',{})};
 let renderer,scene,camera,world,beanGroup,decor,hero,match=null,paused=false,inLobby=true;
 let modelMap=new Map(),tileMeshes=[],spinSectors=[],sweeperMeshes=[],shuttle=null;
 let lastTime=0,accumulator=0,globalTime=0,cameraYaw=0,cameraPitch=0.48,dragging=false,lastPointer={x:0,y:0};
 let spectatorId=0,lastCount=-1,toastUntil=0,resultShown=false,audioContext,musicTimer,lastDialogFocus;
 const occlusionRay=new THREE.Raycaster();let lastOcclusionCheck=0,sceneryOccluded=false;
-const keys=new Set();let jumpQueued=false,diveQueued=false;
+const keys=new Set();let jumpQueued=false,diveQueued=false,autoRun=false;
 const matCache=new Map(),lookCache=new Map();
 const geometries={sphere:new THREE.SphereGeometry(1,16,12),body:new THREE.CapsuleGeometry(.58,.65,6,12),box:new THREE.BoxGeometry(1,1,1),cylinder:new THREE.CylinderGeometry(1,1,1,32),hex:new THREE.CylinderGeometry(1.3,1.3,.4,6),ring:new THREE.TorusGeometry(1,.12,8,36),circle:new THREE.CircleGeometry(1,20)};
 const mats={};
@@ -35,13 +35,14 @@ function cylinder(color,x,y,z,r,h,parent=world){return mesh(geometries.cylinder,
 
 function poseBean(model,b,time){
   const d=model.userData;model.position.set(b.x,b.y,b.z);model.rotation.y+=Math.atan2(Math.sin(b.angle-model.rotation.y),Math.cos(b.angle-model.rotation.y))*.25;animateBeanExtra(model,time,Math.hypot(b.vx,b.vz));
-  const running=Math.hypot(b.vx,b.vz)>0.5;const phase=b.step*2.8;
-  d.pivot.rotation.x=b.dive>0?1.25:(b.stun>0?Math.sin(time*18)*.35:running?.09:0);
+  const running=Math.hypot(b.vx,b.vz)>0.5;const phase=b.step*3.2;
+  if(b.grounded&&!d.wasGrounded)d.landedAt=time;d.wasGrounded=b.grounded;const land=Math.max(0,1-(time-(d.landedAt??-10))/.22);
+  d.pivot.rotation.x=b.dive>0?1.25:(b.stun>0?Math.sin(time*18)*.35:running?.14:0);
   d.pivot.rotation.z=b.stun>0?Math.sin(time*21)*.3:running?Math.sin(phase)*.07:0;
-  d.pivot.position.y=b.dive>0?.65:running&&b.grounded?Math.abs(Math.sin(phase))*.075:0;
+  d.pivot.position.y=b.dive>0?.65:running&&b.grounded?Math.abs(Math.sin(phase))*.11:0;
   d.arms.forEach((a,i)=>{a.rotation.x=running?Math.sin(phase+i*Math.PI)*.5:Math.sin(time*2+i)*.08;a.rotation.z=(i===0?-1:1)*(b.grabbed>0?1.3:b.grounded?.3:1.2);});
   d.legs.forEach((leg,i)=>{leg.rotation.x=b.dive>0?-.4:running?Math.sin(phase+i*Math.PI)*.65:0;});
-  d.shadow.visible=b.grounded;const stretch=b.dive>0?1.05:b.grounded?1:1.04;d.pivot.scale.set(1/stretch,stretch,1/stretch);
+  d.shadow.visible=b.grounded;const stretch=b.dive>0?1.02:b.grounded?1-land*.14:1.08;d.pivot.scale.set(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch));
 }
 function makeText(text,color='#253b3b',bg=null,w=512,h=128){
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const c=canvas.getContext('2d');
@@ -92,7 +93,7 @@ function addSweeper(x,z,length,y=0.65,color='#f675af'){
 }
 function buildCourse(){
   clearWorld();camera.clearViewOffset();camera.fov=62;camera.updateProjectionMatrix();cameraYaw=0;cameraPitch=.32;cameraDistance=13.5;
-  const r=match.round;scene.background=new THREE.Color('#26c6eb');scene.fog=new THREE.Fog('#c4f4f6',150,350);
+  const r=match.round;scene.background=skyTexture();scene.fog=new THREE.Fog('#c6eefa',95,290);
   if(r===0){
     makeArch(-13,'LET’S WOBBLE!','#9070d8');makeArch(165,'FINISH!');
     for(let z=162;z<165;z+=1.1)for(let x=-14.85;x<15;x+=1.1)box(((Math.round((z-162)/1.1)+Math.round((x+14.85)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.015,z,1.1,.04,1.1);
@@ -124,10 +125,10 @@ function buildCourse(){
   scenery=buildScenery({world,mesh,box,sphere,cylinder,material,geometries,makeText},r);
   for(const b of match.participants){const model=createBean(b.look,b.id===0);model.scale.setScalar(BEAN_SCALE);beanGroup.add(model);modelMap.set(b.id,model);poseBean(model,b,0);}
   const p=match.player.alive&&match.survivors.includes(0)?match.player:match.participants[0];spectatorId=p.id;
-  const startCamera=orbitPosition(p,0,.32,13.5);camera.position.set(startCamera.x,startCamera.y,startCamera.z);camera.lookAt(p.x,p.y+.95,p.z);
-  $('#roundNumber').textContent=`${r+1} / 3`;$('.control-hints').classList.remove('faded');$('#roundName').textContent=ROUND_INFO[r].name;$('#roundGoal').textContent=ROUND_INFO[r].goal;
+  lastFootstep=0;autoRun=false;const startCamera=orbitPosition(p,0,.32,13.5);camera.position.set(startCamera.x,startCamera.y,startCamera.z);camera.lookAt(p.x,p.y+.95,p.z);
+  $('#roundNumber').textContent=`ROUND ${r+1} / 3`;$('#matchPath').innerHTML=ROUND_INFO.map((info,i)=>`<span class="${i===r?'current':i<r?'done':''}">${info.count}</span>`).join('<i>›</i>')+'<i>›</i><span>♛</span>';$('.control-hints').classList.remove('faded');$('#roundName').textContent=ROUND_INFO[r].name;$('#roundGoal').textContent=ROUND_INFO[r].goal;
   $$('.round-progress i').forEach((e,i)=>e.classList.toggle('on',i<=r));
-  $('#scoreLabel').textContent=r===0?'QUALIFIED':'REMAINING';resultShown=false;lastCount=-1;updateHUD();
+  $('#scoreLabel').textContent=r===0?'QUALIFIED':r===1?'BEANS LEFT':'FINALISTS';resultShown=false;lastCount=-1;updateHUD();
 }
 
 function refreshCreator(){
@@ -148,11 +149,11 @@ function captureMouse(){
 }
 function setCustomize(open){customizing=open;$('#creator').classList.toggle('hidden',!open);$('#lobby').classList.toggle('customizing',open);updateLobbyFraming();}
 
-function showDialog(html){document.exitPointerLock?.();mouseGrab=false;lastDialogFocus=document.activeElement;$('#dialog').innerHTML=html;const heading=$('#dialog').querySelector('h2');if(heading)heading.id='dialogTitle';$('#dialogBackdrop').classList.remove('hidden');$('#dialog').querySelector('button,input,select')?.focus();}
+function showDialog(html){autoRun=false;document.exitPointerLock?.();mouseGrab=false;lastDialogFocus=document.activeElement;$('#dialog').innerHTML=html;const heading=$('#dialog').querySelector('h2');if(heading)heading.id='dialogTitle';$('#dialogBackdrop').classList.remove('hidden');$('#dialog').querySelector('button,input,select')?.focus();}
 function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialogBackdrop').classList.remove('finale');$('#dialog').innerHTML='';keys.clear();jumpQueued=diveQueued=false;lastDialogFocus?.focus?.();}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');toastUntil=globalTime+3;}
-function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>W / S</kbd> Forward / back</div><div><kbd>A / D</kbd> Turn your bean</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Pause</div></div><p>Tank controls steer your bean independently of the camera. Move the mouse to look around, scroll to zoom, and press F to look forward. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. Camera-relative movement is available in Settings.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
-function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Movement</span><select id="movementSetting"><option value="tank" ${preferences.movement==='tank'?'selected':''}>Tank · character-relative</option><option value="camera" ${preferences.movement==='camera'?'selected':''}>Camera-relative</option></select></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
+function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>WASD</kbd> Move</div><div><kbd>V</kbd> Auto-run on / off</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Pause</div></div><p>Hold W to run where the camera points. A, S and D move relative to your view; your bean turns automatically. Mouse to look, scroll to zoom. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. V toggles auto-run; W or S cancels it. F recenters the view.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
+function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
 function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'Climb the ramps. Dodge the wrecking balls. Bounce to the finish.':match.round===1?'Jump the low beam. Run under the high one. Keep clear of the disappearing floor.':'Keep moving across three crumbling layers. Last bean standing takes the crown.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
 
 function startMatch(){
@@ -161,7 +162,7 @@ function startMatch(){
 function returnLobby(){
   hideDialog();inLobby=true;paused=false;match=null;keys.clear();$('#hud').classList.add('hidden');document.body.classList.remove('playing');buildLobby();window.scrollTo(0,0);
 }
-function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;paused=true;keys.clear();showDialog(`<div class="dialog-eyebrow">TAKE A LITTLE BREATHER</div><h2>Wobble on hold.</h2><p>W/S forward & back · A/D turn · Space jump<br>Mouse look · Left-click dive · F recenter</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
+function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;paused=true;keys.clear();showDialog(`<div class="dialog-eyebrow">TAKE A LITTLE BREATHER</div><h2>Wobble on hold.</h2><p>WASD move with the camera · Space jump<br>Left-click dive · V auto-run · F recenter</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
 function results(){
   if(resultShown)return;resultShown=true;const r=match.round;const won=r===2&&match.winner===0;const qualified=match.qualified.includes(0);const played=match.survivors.includes(0);const position=match.qualified.indexOf(0)+1;
   if(qualified)sound(r===2?'win':'qualified');
@@ -189,16 +190,18 @@ function spectatorTarget(){
 function nextSpectator(){const a=match.active;if(!a.length)return;const index=a.findIndex(b=>b.id===spectatorId);spectatorId=a[(index+1)%a.length].id;}
 function updateHUD(){
   if(!match)return;$('.control-hints').classList.toggle('faded',match.time>9);const r=match.round;const count=r===0||match.phase==='results'?match.qualified.length:match.active.length;
-  $('#scoreValue').innerHTML=r===0?`${count} <span>/ 40</span>`:`${count} <span>/ ${match.survivors.length}</span>`;
+  if(!match.player.alive||match.player.qualified||!match.survivors.includes(0))autoRun=false;
+  $('#scoreValue').innerHTML=r===0?`${count} <span>/ ${ROUND_INFO[r].target}</span>`:`${count} <span>/ ${match.survivors.length}</span>`;
+  $('#autoRun').classList.toggle('hidden',!autoRun);$('#raceProgress').classList.toggle('hidden',r!==0);$('#raceProgressFill').style.width=`${clamp(match.player.progress/164,0,1)*100}%`;
   const seconds=Math.max(0,Math.ceil(ROUND_INFO[r].limit-match.time));$('#timer').textContent=`${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;
   const spectating=(!match.player.alive||match.player.qualified||!match.survivors.includes(0))&&match.phase!=='results';
   $('#spectator').classList.toggle('hidden',!spectating);if(spectating)$('#spectatorName').textContent=spectatorTarget().name;
-  if(match.phase==='countdown'){const n=Math.ceil(match.countdown);$('#countdown').classList.remove('hidden');$('#countdown').textContent=n===4?'READY?':n;if(lastCount!==n){lastCount=n;sound('count');}}
+  if(match.phase==='countdown'){const n=Math.ceil(match.countdown);$('#countdown').classList.remove('hidden');$('#countdown').textContent=n===4?'READY?':n;if(lastCount!==n){lastCount=n;$('#countdown').classList.remove('pop');void $('#countdown').offsetWidth;$('#countdown').classList.add('pop');sound('count');}}
   else if(match.phase==='playing'&&match.time<.7){$('#countdown').classList.remove('hidden');$('#countdown').textContent='GO!';}else $('#countdown').classList.add('hidden');
 }
 function updateCourse(dt){
   const followed=spectatorTarget();scenery?.update(match.time);
-  for(const b of match.participants){const m=modelMap.get(b.id);if(!m)continue;m.visible=b.alive&&!b.qualified;if(m.visible)poseBean(m,b,globalTime);}
+  for(const b of match.participants){const m=modelMap.get(b.id);if(!m)continue;m.visible=b.alive&&!b.qualified;if(m.visible){poseBean(m,b,globalTime);if(b.id!==0)m.userData.body.castShadow=preferences.quality==='high'&&Math.hypot(b.x-followed.x,b.z-followed.z)<18;}}
   if(match.round===0){sweeperMeshes.forEach((m,i)=>m.rotation.y=-match.time*SWEEPERS[i].speed);shuttle.position.x=Math.sin(match.time*1.4)*6;}
   if(match.round===1){
     const a=match.time*(1.05+match.time*.008);sweeperMeshes[0].rotation.y=-a;sweeperMeshes[1].rotation.y=a*.72-1;
@@ -227,15 +230,16 @@ function updateCourse(dt){
   marker.classList.toggle('obscured',obscured||sceneryOccluded);marker.style.left=`${(v.x*.5+.5)*innerWidth}px`;marker.style.top=`${(-v.y*.5+.5)*innerHeight}px`;
   updateHUD();
 }
-function getInput(dt){
-  const forward=(keys.has('KeyW')||keys.has('ArrowUp')?1:0)-(keys.has('KeyS')||keys.has('ArrowDown')?1:0);
+function getInput(){
+  const forward=(autoRun||keys.has('KeyW')||keys.has('ArrowUp')?1:0)-(keys.has('KeyS')||keys.has('ArrowDown')?1:0);
   const right=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0);
-  const movement=preferences.movement==='tank'?tankInput(right,forward,match.player.angle,dt):cameraRelativeInput(right,forward,cameraYaw);
-  const result={...movement,jump:jumpQueued,dive:diveQueued,grab:mouseGrab||keys.has('ShiftLeft')||keys.has('ShiftRight')};jumpQueued=false;diveQueued=false;return result;
+  const viewYaw=Math.atan2(camera.position.x-spectatorTarget().x,spectatorTarget().z-camera.position.z);
+  const movement=cameraRelativeInput(right,forward,viewYaw);
+  const result={...movement,cameraHeading:-viewYaw,jump:jumpQueued,dive:diveQueued,grab:mouseGrab||keys.has('ShiftLeft')||keys.has('ShiftRight')};jumpQueued=false;diveQueued=false;return result;
 }
 const particles=[];
-function spawnPuff(b){for(let i=0;i<5;i++){const a=i*Math.PI*2/5,m=sphere('#fff4d7',b.x,b.y+.1,b.z,.1,.1,.1);particles.push({m,vx:Math.sin(a)*2,vz:Math.cos(a)*2,life:.35});}}
-function updateParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.m.position.x+=p.vx*dt;p.m.position.z+=p.vz*dt;p.m.scale.setScalar(Math.max(0,p.life*.4));if(p.life<=0){p.m.removeFromParent();particles.splice(i,1);}}}
+function spawnPuff(b){for(let i=0;i<5;i++){const a=i*Math.PI*2/5,m=sphere('#fff4d7',b.x,b.y+.1,b.z,.1,.1,.1);particles.push({m,vx:Math.sin(a)*2,vz:Math.cos(a)*2,life:.45});}}
+function updateParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.m.position.x+=p.vx*dt;p.m.position.z+=p.vz*dt;p.m.scale.setScalar(Math.max(0,p.life*.55));if(p.life<=0){p.m.removeFromParent();particles.splice(i,1);}}}
 function frame(ms){
   requestAnimationFrame(frame);const dt=Math.min((ms-lastTime)/1000,.05)||.016;lastTime=ms;globalTime+=dt;
   audio.suspended=paused;
@@ -245,8 +249,8 @@ function frame(ms){
   }else if(match){
     if(!paused&&match.phase!=='results'){
       accumulator+=dt;
-      while(accumulator>=1/60){match.update(1/60,getInput(1/60));accumulator-=1/60;}
-      for(const e of match.events){if(e.id===0||e.type==='go'){sound(e.type);if(e.type==='land')spawnPuff(match.player);if(e.type==='checkpoint')toast('Checkpoint!');}else if(e.id!=null&&['bonk','jump','land','launch'].includes(e.type)){const b=match.beans[e.id],d=Math.hypot(b.x-match.player.x,b.z-match.player.z);if(d<9)sound(e.type,.14*(1-d/9));}if(e.type==='qualified'&&e.id===0)toast(`Qualified! #${e.place} — watching the rest of the race.`);if(e.type==='eliminated'&&e.id===0)toast('A glorious tumble! You can watch or restart from the pause menu.');if(e.type==='respawn'&&e.id===0)toast('Back on your feet. Checkpoint respawn!');}match.events=[];
+      while(accumulator>=1/60){match.update(1/60,getInput());accumulator-=1/60;}
+      for(const e of match.events){if(e.id===0||e.type==='go'){sound(e.type);if(e.type==='land'||e.type==='jump')spawnPuff(match.player);if(e.type==='checkpoint')toast('Checkpoint!');}else if(e.id!=null&&['bonk','jump','land','launch'].includes(e.type)){const b=match.beans[e.id],d=Math.hypot(b.x-match.player.x,b.z-match.player.z);if(d<9)sound(e.type,.14*(1-d/9));}if(e.type==='qualified'&&e.id===0)toast(`Qualified! #${e.place} — watching the rest of the race.`);if(e.type==='eliminated'&&e.id===0)toast('A glorious tumble! You can watch or restart from the pause menu.');if(e.type==='respawn'&&e.id===0)toast('Back on your feet. Checkpoint respawn!');}match.events=[];
       if(match.player.grounded&&match.player.step-lastFootstep>.95){sound('step');lastFootstep=match.player.step;}updateParticles(dt);updateCourse(dt);
     }
     if(match.phase==='results'&&!resultShown){updateCourse(dt);results();}
@@ -271,13 +275,13 @@ function bindEvents(){
   $('#dialog').addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(!action)return;sound('click');
     if(action==='close')hideDialog();if(action==='start-round'){hideDialog();match.start();captureMouse();}if(action==='resume'){hideDialog();paused=false;captureMouse();}if(action==='lobby')returnLobby();if(action==='restart')startMatch();if(action==='next-round'){hideDialog();match.next();buildCourse();intro();}
   });
-  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='movementSetting')preferences.movement=e.target.value;if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';}save('bean-bash-settings-v2',preferences);});
+  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';}save('bean-bash-settings-v2',preferences);});
   document.addEventListener('keydown',e=>{
     if(e.code==='Tab'&&!$('#dialogBackdrop').classList.contains('hidden')){const focusables=[...$('#dialog').querySelectorAll('button,input,select')];const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}return;}
     if(e.code==='Escape'){if(inLobby){hideDialog();setCustomize(false);}else if(paused){hideDialog();paused=false;captureMouse();}else pause();return;}
     if(inLobby||paused||!$('#dialogBackdrop').classList.contains('hidden'))return;
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','ControlRight','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
-    if(!e.repeat){if(e.code==='KeyF'){cameraYaw=-spectatorTarget().angle;cameraPitch=.32;}if(e.code==='Space')jumpQueued=true;if(['ControlLeft','ControlRight','KeyE'].includes(e.code))diveQueued=true;}
+    if(!e.repeat){if(e.code==='KeyV'){autoRun=!autoRun;toast(autoRun?'Auto-run ON · steer with the mouse':'Auto-run OFF');}if(['KeyW','KeyS','ArrowUp','ArrowDown'].includes(e.code))autoRun=false;if(e.code==='KeyF'){cameraYaw=-spectatorTarget().angle;cameraPitch=.32;}if(e.code==='Space')jumpQueued=true;if(['ControlLeft','ControlRight','KeyE'].includes(e.code))diveQueued=true;}
     keys.add(e.code);
   });
   document.addEventListener('keyup',e=>keys.delete(e.code));
@@ -294,8 +298,8 @@ function bindEvents(){
 try{
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality==='high';renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=1;$('#world').appendChild(renderer.domElement);
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,450);
-  scene.add(new THREE.HemisphereLight('#ffffff','#b9b5dc',2.1));const sun=new THREE.DirectionalLight('#ffffff',1.7);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-20;sun.shadow.camera.right=20;sun.shadow.camera.top=20;sun.shadow.camera.bottom=-20;sun.shadow.normalBias=.025;sun.shadow.bias=-.0002;sun.shadow.radius=4;scene.add(sun);scene.add(sun.target);
-  const fill=new THREE.DirectionalLight('#d1f5ff',.45);fill.position.set(-10,8,-10);scene.add(fill);
+  scene.add(new THREE.HemisphereLight('#e7f9ff','#8d73c3',1.35));const sun=new THREE.DirectionalLight('#fff1d6',2.5);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-20;sun.shadow.camera.right=20;sun.shadow.camera.top=20;sun.shadow.camera.bottom=-20;sun.shadow.normalBias=.025;sun.shadow.bias=-.0002;sun.shadow.radius=5;scene.add(sun);scene.add(sun.target);
+  const fill=new THREE.DirectionalLight('#b6dcff',.75);fill.position.set(-10,8,-10);scene.add(fill);
   buildLobby();refreshCreator();bindEvents();$('#loading').classList.add('hidden');requestAnimationFrame(frame);
   // Read-only diagnostics for local QA, without modifying live game outcomes.
   window.beanBash={get snapshot(){return match?{round:match.round+1,phase:match.phase,participants:match.survivors.length,alive:match.active.length,qualified:match.qualified.length,time:match.time,player:{x:match.player.x,y:match.player.y,z:match.player.z,alive:match.player.alive,qualified:match.player.qualified},drawCalls:renderer.info.render.calls}: {phase:'lobby',appearance:{...appearance},drawCalls:renderer.info.render.calls};}};

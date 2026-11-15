@@ -17,9 +17,9 @@ export const PATTERNS=['solid','stripes','spots','split','chevron','checker','st
 export const HATS=['none','cap','beanie','crown','flower','propeller','party','headphones'];
 export const BEAN_SCALE=.68,BEAN_RADIUS=.39,BEAN_HEIGHT=1.4;
 export const ROUND_INFO = [
-  {name:'Tumble Run', type:'RACE', subtitle:'A little chaos. A lot of running.', instruction:'Race to the finish! The first 40 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 40 QUALIFY', count:60, target:40, limit:120},
-  {name:'Spin Cycle', type:'SURVIVAL', subtitle:'Stay light on your little feet.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 20 qualify.', goal:'LAST 20 QUALIFY', count:40, target:20, limit:100},
-  {name:'Crumble Crown', type:'FINAL', subtitle:'One crown. Make it yours.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:20, target:1, limit:150},
+  {name:'Tumble Run', type:'RACE', subtitle:'A little chaos. A lot of running.', instruction:'Race to the finish! The first 30 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 30 QUALIFY', count:60, target:30, limit:120},
+  {name:'Spin Cycle', type:'SURVIVAL', subtitle:'Stay light on your little feet.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 15 qualify.', goal:'LAST 15 QUALIFY', count:30, target:15, limit:100},
+  {name:'Crumble Crown', type:'FINAL', subtitle:'One crown. Make it yours.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
 export const GAPS = [[34,37.5],[72,76],[113,116.5]];
 export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,174]];
@@ -158,7 +158,7 @@ export class Match {
     for(const b of participants){
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
-      if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive)this.dive(b,Math.sin(b.angle),Math.cos(b.angle));
+      if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive){if(Math.hypot(move.x,move.z)<.1&&Number.isFinite(input.cameraHeading))b.angle=input.cameraHeading;this.dive(b,Math.sin(b.angle),Math.cos(b.angle));}
         if(input.grab&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
       let len=Math.hypot(move.x,move.z);if(len>1){move.x/=len;move.z/=len;len=1;}
       const speed=(b.id===0?6.7:b.speed)*(this.round===2?0.65:1)*(b.grabbed>0?0.32:1);
@@ -178,7 +178,7 @@ export class Match {
         for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;const base=trackHeight(s.z);if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<base+0.85&&b.y>base-0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
         for(const p of PENDULUMS){const dx=b.x-pendulumX(this.time,p.phase),dz=b.z-p.z,d=Math.hypot(dx,dz),base=trackHeight(p.z);if(d<1.9&&b.y>base-1&&b.y<base+2.8)this.knock(b,dx/(d||1),dz/(d||1),10);}
         if(b.grounded&&LAUNCHERS.some(p=>dist(p,b)<p.r)){b.vy=15;b.vz=Math.max(8,b.vz);b.grounded=false;b.dive=.25;this.emit('launch',{id:b.id});}
-        if(b.z>=164&&b.y>=trackHeight(164)-.2&&this.qualified.length<40)this.qualify(b);
+        if(b.z>=164&&b.y>=trackHeight(164)-.2&&this.qualified.length<ROUND_INFO[0].target)this.qualify(b);
       }else{
         if(this.round===1){
           const a=this.time*(1.05+this.time*0.008);
@@ -192,15 +192,15 @@ export class Match {
       const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||Math.abs(a.y-b.y)>BEAN_HEIGHT)continue;
       const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>0.001&&d<BEAN_RADIUS*2){const force=(BEAN_RADIUS*2-d)*0.25;a.x-=dx/d*force;a.z-=dz/d*force;b.x+=dx/d*force;b.z+=dz/d*force;}
     }
-    if(this.round===0&&(this.qualified.length>=40||this.time>=120)){
-      if(this.qualified.length<40){for(const b of this.active.sort((a,b)=>b.progress-a.progress)){if(this.qualified.length>=40)break;this.qualify(b);}this.emit('timeout');}
+    if(this.round===0&&(this.qualified.length>=ROUND_INFO[0].target||this.time>=ROUND_INFO[0].limit)){
+      if(this.qualified.length<ROUND_INFO[0].target){for(const b of this.active.sort((a,b)=>b.progress-a.progress)){if(this.qualified.length>=ROUND_INFO[0].target)break;this.qualify(b);}this.emit('timeout');}
       this.endRound();
     }else if(this.round>0&&this.active.length<=ROUND_INFO[this.round].target)this.endRound();
-    else if(this.round===1&&this.time>=100){
+    else if(this.round===1&&this.time>=ROUND_INFO[1].limit){
       // Emergency tiebreak: longest survival, then proximity to the arena center.
       const sorted=this.active.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
-      for(const b of sorted.slice(20))this.eliminate(b);this.emit('timeout');this.endRound();
-    }else if(this.round===2&&this.time>=150){
+      for(const b of sorted.slice(ROUND_INFO[1].target))this.eliminate(b);this.emit('timeout');this.endRound();
+    }else if(this.round===2&&this.time>=ROUND_INFO[2].limit){
       const sorted=this.active.sort((a,b)=>b.y-a.y||Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
       for(const b of sorted.slice(1))this.eliminate(b);this.emit('timeout');this.endRound();
     }

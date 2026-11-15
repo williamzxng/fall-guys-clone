@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE } from '../src/simulation.mjs';
-import {cameraRelativeInput,tankInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
+import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE } from '../src/simulation.mjs';
+import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
   m.start();
@@ -13,16 +13,16 @@ function runRound(m,autoplay=false){
   }
   assert.equal(m.phase,'results','round finishes within its time limit');
 }
-test('a complete 60-bean show produces 40, 20, then one winner',()=>{
+test('a complete 60-bean show produces 30, 15, then one winner',()=>{
   const m=new Match({seed:123});assert.equal(m.beans.length,60);assert.equal(m.participants.length,60);
-  runRound(m,true);assert.equal(m.qualified.length,40);assert.equal(new Set(m.qualified).size,40);
+  runRound(m,true);assert.equal(m.qualified.length,30);assert.equal(new Set(m.qualified).size,30);
   assert.ok(m.beans.filter(b=>b.z>=164).length>=30,'bots physically cross the finish line instead of relying on timeout qualification');
-  m.next();assert.equal(m.participants.length,40);runRound(m,true);assert.equal(m.qualified.length,20);
-  m.next();assert.equal(m.participants.length,20);runRound(m,true);assert.equal(m.qualified.length,1);assert.equal(m.qualified[0],m.winner);
+  m.next();assert.equal(m.participants.length,30);runRound(m,true);assert.equal(m.qualified.length,15);
+  m.next();assert.equal(m.participants.length,15);runRound(m,true);assert.equal(m.qualified.length,1);assert.equal(m.qualified[0],m.winner);
 });
 test('an idle player can be eliminated and the show still continues',()=>{
   const m=new Match({seed:77});runRound(m);assert.equal(m.player.qualified,false);assert.equal(m.player.alive,false);
-  m.next();assert.equal(m.survivors.includes(0),false);runRound(m);assert.equal(m.qualified.length,20);
+  m.next();assert.equal(m.survivors.includes(0),false);runRound(m);assert.equal(m.qualified.length,15);
   m.next();runRound(m);assert.ok(Number.isInteger(m.winner));assert.notEqual(m.winner,0);
 });
 test('jump and dive have physics, cooldowns, and checkpoint recovery',()=>{
@@ -33,7 +33,7 @@ test('jump and dive have physics, cooldowns, and checkpoint recovery',()=>{
   p.y=-10;p.checkpoint=40;m.update(1/60);assert.equal(p.z,40);assert.equal(p.falls,1);
 });
 test('final tiles disappear only after being stepped on or layer timeout',()=>{
-  const m=new Match({seed:1});m.survivors=m.survivors.slice(0,20);m.beginRound(2);m.phase='playing';
+  const m=new Match({seed:1});m.survivors=m.survivors.slice(0,15);m.beginRound(2);m.phase='playing';
   const p=m.player;const tile=m.tiles.find(t=>t.q===0&&t.r===0&&t.layer===0);p.x=tile.x;p.z=tile.z;p.y=tile.y;
   m.update(1/60);assert.ok(Number.isFinite(tile.life));
   for(let i=0;i<65;i++)m.update(1/60);assert.equal(tile.active,false);
@@ -65,17 +65,24 @@ test('mouse right turns the view right, while mouse down looks downward',()=>{
  assert.ok(view.x*right.x+view.z*right.z>0,'new view turns toward previous screen-right');
  assert.ok(orbitPosition({x:0,y:0,z:0},0,moved.pitch,10).y>orbitPosition({x:0,y:0,z:0},0,.3,10).y);
 });
-test('tank steering turns in place, reverses without flipping, and ignores camera orbit',()=>{
- const m=new Match({seed:33});m.survivors=[0];m.phase='playing';const b=m.player;b.x=0;b.z=0;
- for(let i=0;i<30;i++)m.update(1/60,tankInput(1,0,b.angle,1/60));
- assert.ok(b.angle< -1);assert.equal(b.x,0);assert.equal(b.z,0);
- const heading=b.angle;
- for(let i=0;i<30;i++)m.update(1/60,tankInput(0,1,b.angle,1/60));
- assert.ok(b.x< -1);assert.equal(b.angle,heading);
- const before=b.x;for(let i=0;i<60;i++)m.update(1/60,tankInput(0,-1,b.angle,1/60));
- assert.ok(b.x>before);assert.equal(b.angle,heading);
- const a=tankInput(0,1,heading,1/60);mouseOrbit(0,.3,200,0);assert.deepEqual(tankInput(0,1,heading,1/60),a);
- m.update(1/60,{...tankInput(0,0,heading,1/60),dive:true});assert.ok(b.vx<0,'dive follows the bean facing');
+test('forward movement and idle dives follow the camera at every heading',()=>{
+ for(const yaw of [0,Math.PI/2,Math.PI,3*Math.PI/2]){
+  const m=new Match({seed:33});m.survivors=[0];m.phase='playing';const b=m.player;b.x=0;b.z=0;
+  const move=cameraRelativeInput(0,1,yaw);
+  for(let i=0;i<30;i++)m.update(1/60,move);
+  assert.ok(b.x*move.x+b.z*move.z>1,'W moves in the camera-forward direction');
+  assert.ok(Math.sin(b.angle)*move.x+Math.cos(b.angle)*move.z>.99,'bean faces movement automatically');
+  const newYaw=yaw+Math.PI/2;const newView=cameraRelativeInput(0,1,newYaw);
+  m.update(1/60,{dive:true,cameraHeading:-newYaw});
+  assert.ok(b.vx*newView.x+b.vz*newView.z>9,'idle click dives into the current view');
+ }
+});
+test('qualification caps also apply when all three rounds reach their time limits',()=>{
+ assert.deepEqual(ROUND_INFO.map(r=>[r.count,r.target]),[[60,30],[30,15],[15,1]]);
+ const m=new Match({seed:48});m.phase='playing';m.time=119.999;
+ m.beans.forEach((b,i)=>b.progress=i);m.update(1/60);assert.equal(m.qualified.length,30);assert.equal(m.phase,'results');
+ m.next();assert.equal(m.participants.length,30);m.phase='playing';m.time=99.999;m.update(1/60);assert.equal(m.qualified.length,15);
+ m.next();assert.equal(m.participants.length,15);m.phase='playing';m.time=149.999;m.update(1/60);assert.equal(m.qualified.length,1);assert.equal(m.winner,m.qualified[0]);
 });
 test('smaller beans have matching physical spacing on wider platforms',()=>{
  assert.ok(PROFILE.every(p=>p[4]>=26));assert.equal(BEAN_SCALE,.68);
