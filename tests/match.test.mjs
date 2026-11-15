@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match } from '../src/simulation.mjs';
+import { Match,trackHeight } from '../src/simulation.mjs';
+import {cameraRelativeInput,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
   m.start();
@@ -39,7 +40,22 @@ test('final tiles disappear only after being stepped on or layer timeout',()=>{
   assert.ok(m.tiles.some(t=>t.active&&t.life===Infinity));
 });
 test('jumping clears a race gap with shared gravity and speed',()=>{
-  const m=new Match({seed:5});m.phase='playing';const p=m.player;p.x=8;p.z=32.8;p.vz=6.7;
+  const m=new Match({seed:5});m.phase='playing';const p=m.player;p.x=8;p.z=32.8;p.y=trackHeight(p.z);p.vz=6.7;
   m.update(1/60,{jump:true,z:1});for(let i=0;i<55;i++)m.update(1/60,{z:1});
   assert.ok(p.z>37.5);assert.equal(p.grounded,true);assert.equal(p.falls,0);
+});
+test('a grounded bean climbs and descends ramps without sinking or jumping',()=>{
+ const m=new Match({seed:10});m.survivors=[0];m.phase='playing';const b=m.player;b.x=7;b.z=9;b.y=trackHeight(9);
+ for(let i=0;i<90;i++)m.update(1/60,{z:1});assert.ok(b.y>2);assert.ok(Math.abs(b.y-trackHeight(b.z))<.001);assert.equal(b.grounded,true);
+ b.x=-7;b.z=94;b.y=trackHeight(94);b.vx=b.vy=0;b.stun=0;
+ for(let i=0;i<45;i++)m.update(1/60,{z:1});assert.ok(b.y<trackHeight(94));assert.ok(Math.abs(b.y-trackHeight(b.z))<.001);
+});
+test('launch pads and elevated checkpoints preserve vertical position',()=>{
+ const m=new Match({seed:11});m.phase='playing';const b=m.player;b.x=6;b.z=123;b.y=trackHeight(123);m.update(1/60);assert.ok(b.vy>=15);assert.equal(b.grounded,false);
+ b.y=-12;b.checkpoint=79;m.update(1/60);assert.equal(b.y,trackHeight(79)+2);
+});
+test('camera orbit supports full rotations and camera-relative directions',()=>{
+ for(const yaw of [0,Math.PI/2,Math.PI,Math.PI*1.5,Math.PI*4]){const target={x:0,y:0,z:0};const camera=orbitPosition(target,yaw,.4,10),forward=cameraRelativeInput(0,1,yaw),right=cameraRelativeInput(1,0,yaw);assert.ok(camera.x*forward.x+camera.z*forward.z<0);assert.ok(Math.abs(right.x*forward.x+right.z*forward.z)<1e-10);}
+ assert.ok(orbitPosition({x:0,y:0,z:0},0,1,10).y>orbitPosition({x:0,y:0,z:0},0,0,10).y+5);
+ assert.equal(edgeOrbit(500,1000),0);assert.ok(edgeOrbit(0,1000)*4>Math.PI*2);assert.ok(edgeOrbit(1000,1000)<0);
 });

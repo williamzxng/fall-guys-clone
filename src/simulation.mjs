@@ -6,7 +6,15 @@ export const PRESETS = [
   {name:'Galaxy', color:'#9b78f9', accent:'#ffb5e7'},
   {name:'Mint chip', color:'#72dcb1', accent:'#287a79'},
   {name:'Hot coral', color:'#ff795f', accent:'#fee6ab'},
+  {name:'Lemon pop',color:'#e9f54f',accent:'#6d57ed'},
+  {name:'Blueberry',color:'#5265f3',accent:'#a3f5ec'},
+  {name:'Cherry soda',color:'#ef3964',accent:'#ffb7d9'},
+  {name:'Moonlight',color:'#2c335e',accent:'#f5d35d'},
+  {name:'Marshmallow',color:'#fff2df',accent:'#bd89ed'},
+  {name:'Tangerine',color:'#ff9236',accent:'#40d6b7'},
 ];
+export const PATTERNS=['solid','stripes','spots','split','chevron','checker','stars','confetti','gradient'];
+export const HATS=['none','cap','beanie','crown','flower','propeller','party','headphones'];
 export const ROUND_INFO = [
   {name:'Tumble Run', type:'RACE', subtitle:'A little chaos. A lot of running.', instruction:'Race to the finish! The first 40 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 40 QUALIFY', count:60, target:40, limit:120},
   {name:'Spin Cycle', type:'SURVIVAL', subtitle:'Stay light on your little feet.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 20 qualify.', goal:'LAST 20 QUALIFY', count:40, target:20, limit:100},
@@ -14,6 +22,12 @@ export const ROUND_INFO = [
 ];
 export const GAPS = [[34,37.5],[72,76],[113,116.5]];
 export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,174]];
+// [start, end, start height, end height, width] shared by collision and rendering.
+export const PROFILE=[[-15,8,0,0,22],[8,23,0,4,22],[23,34,4,4,22],[37.5,52,4,4,22],[52,65,4,8,18],[65,72,8,8,18],[76,88,8,8,18],[88,102,8,3,22],[102,113,3,3,22],[116.5,128,3,3,22],[128,148,3,11,20],[148,174,11,11,22]];
+export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);return s?s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]):z<76&&z>72?8:z<37.5&&z>34?4:3;}
+export const LAUNCHERS=[{x:-6,z:123,r:1.65},{x:6,z:123,r:1.65}];
+export const PENDULUMS=[{z:93,phase:0},{z:157,phase:2}];
+export function pendulumX(time,phase){return Math.sin(time*1.65+phase)*8;}
 export const SWEEPERS = [{x:0,z:20,length:18,speed:1.5},{x:0,z:61,length:19,speed:-1.7},{x:0,z:102,length:18,speed:1.8},{x:0,z:148,length:20,speed:-2}];
 export const BUMPERS = [46,89,132].flatMap((z,row)=>[-7,0,7].map((x,i)=>({x:x+(row%2?1:0),z:z+(i%2?4:0),r:1.45})));
 export function rng(seed=42){return ()=>{seed|=0;seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296;};}
@@ -26,7 +40,7 @@ export class Match {
     this.random=rng(seed); this.seed=seed; this.round=0; this.phase='intro'; this.events=[];
     this.beans=Array.from({length:60},(_,i)=>({
       id:i,name:i===0?name:`${NAMES[i%NAMES.length]} ${Math.floor(i/30)+1}`,
-      look:i===0?{...look}:{...PRESETS[Math.floor(this.random()*PRESETS.length)],pattern:['solid','stripes','spots','split'][Math.floor(this.random()*4)]},
+      look:i===0?{hat:'none',...look}:{...PRESETS[Math.floor(this.random()*PRESETS.length)],pattern:PATTERNS[Math.floor(this.random()*PATTERNS.length)],hat:HATS[Math.floor(this.random()*HATS.length)]},
       skill:0.58+this.random()*0.42,speed:4.9+this.random()*1.4,alive:true,qualified:false,
       x:0,y:0,z:0,vx:0,vy:0,vz:0,angle:0,grounded:true,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,
       target:null,think:0,step:0,progress:0,falls:0,eliminatedAt:0,
@@ -57,10 +71,9 @@ export class Match {
   next(){if(this.phase!=='results'||this.round===2)return;this.survivors=[...this.qualified];this.beginRound(this.round+1);}
   floorAt(x,z,oldY=100){
     if(this.round===0){
-      if(Math.abs(x)>11)return null;
-      for(const [a,b] of TRACKS)if(z>=a&&z<=b)return {y:0};
+      for(const s of PROFILE)if(z>=s[0]&&z<=s[1]&&Math.abs(x)<=s[4]/2)return {y:trackHeight(z)};
       // A sideways shuttle gives players another way across the middle gap.
-      if(z>=72&&z<=76&&Math.abs(x-Math.sin(this.time*1.4)*7)<2.3)return {y:0};
+      if(z>=72&&z<=76&&Math.abs(x-Math.sin(this.time*1.4)*6)<2.3)return {y:8};
       return null;
     }
     if(this.round===1){
@@ -69,7 +82,7 @@ export class Match {
       const sector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));
       const gone=this.spinMissingSector();
       if(gone>=0&&sector===gone&&Math.hypot(x,z)>3)return null;
-      return {y:0};
+      return {y:1.8*clamp((6-Math.hypot(x,z))/3,0,1)};
     }
     let best=null;
     for(const t of this.tiles){
@@ -104,13 +117,13 @@ export class Match {
         let x=b.target?.x??(this.random()-0.5)*17;
         const obstacle=BUMPERS.find(o=>o.z>b.z&&o.z-b.z<7&&Math.abs(o.x-x)<2.5);
         if(obstacle)x=clamp(obstacle.x+(b.x<obstacle.x?-3.1:3.1),-9.4,9.4);
-        b.target={x:clamp(x+(this.random()-0.5)*2,-9.5,9.5),z:180};
+        b.target={x:clamp(x+(this.random()-0.5)*2,-7.7,7.7),z:180};
       }
       const nextGap=GAPS.find(([a])=>a>b.z&&a-b.z<0.95);
       const danger=SWEEPERS.some(s=>Math.abs(b.z-s.z)<3&&this.random()<b.skill*0.08);
       if(b.grounded&&(nextGap||danger)&&this.random()<b.skill)this.jump(b);
       const crossingGap=GAPS.some(([a,end])=>b.z>a-0.2&&b.z<end);
-      if(crossingGap&&!b.grounded&&b.y>0.8&&b.cooldown<=0)this.dive(b,0,1);
+      if(crossingGap&&!b.grounded&&b.y>trackHeight(b.z)+0.8&&b.cooldown<=0)this.dive(b,0,1);
       return {x:clamp((b.target.x-b.x)*0.7,-0.7,0.7),z:1};
     }
     if(this.round===1){
@@ -150,21 +163,25 @@ export class Match {
       const speed=(b.id===0?6.7:b.speed)*(this.round===2?0.65:1)*(b.grabbed>0?0.32:1);
       if(b.stun<=0&&b.dive<=0){const blend=Math.min(1,dt*(b.grounded?12:4));b.vx+=(move.x*speed-b.vx)*blend;b.vz+=(move.z*speed-b.vz)*blend;}
       if(len>0.1)b.angle=Math.atan2(move.x,move.z);
-      const oldY=b.y;b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
+      const oldY=b.y,wasGrounded=b.grounded,impactSpeed=b.vy;b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
       const floor=this.floorAt(b.x,b.z,oldY);
-      if(floor&&b.y<=floor.y&&oldY>=floor.y-0.15&&b.vy<=0){b.y=floor.y;b.vy=0;b.grounded=true;if(this.round===2&&floor.life===Infinity)floor.life=0.9;}
+      if(floor&&b.vy<=0&&((b.y<=floor.y&&oldY>=floor.y-0.15)||(wasGrounded&&Math.abs(oldY-floor.y)<0.55))){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=0.9;this.emit('crumble',{id:b.id});}}
       b.step+=Math.hypot(b.vx,b.vz)*dt;
       if(this.round===0){
         b.progress=Math.max(b.progress,b.z);
+        const previousCheckpoint=b.checkpoint;
         if(b.grounded){if(b.z>118)b.checkpoint=119;else if(b.z>78)b.checkpoint=79;else if(b.z>39.5)b.checkpoint=40;}
-        if(b.y< -8){b.falls++;b.x=clamp(b.x,-8,8);b.z=b.checkpoint;b.y=2;b.vx=b.vz=b.vy=0;b.stun=0.3;this.emit('respawn',{id:b.id});}
-        for(const o of BUMPERS){const d=dist(b,o);if(d<o.r+0.58&&b.y<2.2){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+0.6);b.z=o.z+nz*(o.r+0.6);this.knock(b,nx,nz,9);}}
-        for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<0.85&&b.y> -0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
-        if(b.z>=164&&b.y>=-0.2&&this.qualified.length<40)this.qualify(b);
+        if(b.checkpoint!==previousCheckpoint)this.emit('checkpoint',{id:b.id});
+        if(b.y< -8){b.falls++;b.x=clamp(b.x,-7.5,7.5);b.z=b.checkpoint;b.y=trackHeight(b.z)+2;b.vx=b.vz=b.vy=0;b.stun=0.3;this.emit('respawn',{id:b.id});}
+        for(const o of BUMPERS){const d=dist(b,o),base=trackHeight(o.z);if(d<o.r+0.58&&b.y<base+2.2&&b.y>base-1){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+0.6);b.z=o.z+nz*(o.r+0.6);this.knock(b,nx,nz,9);}}
+        for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;const base=trackHeight(s.z);if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<base+0.85&&b.y>base-0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
+        for(const p of PENDULUMS){const dx=b.x-pendulumX(this.time,p.phase),dz=b.z-p.z,d=Math.hypot(dx,dz),base=trackHeight(p.z);if(d<1.9&&b.y>base-1&&b.y<base+2.8)this.knock(b,dx/(d||1),dz/(d||1),10);}
+        if(b.grounded&&LAUNCHERS.some(p=>dist(p,b)<p.r)){b.vy=15;b.vz=Math.max(8,b.vz);b.grounded=false;b.dive=.25;this.emit('launch',{id:b.id});}
+        if(b.z>=164&&b.y>=trackHeight(164)-.2&&this.qualified.length<40)this.qualify(b);
       }else{
         if(this.round===1){
           const a=this.time*(1.05+this.time*0.008);
-          for(const [angle,direction] of [[a,1],[-a*0.72+1,-1]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<0.8&&b.y> -0.2)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
+          for(const [angle,direction,height] of [[a,1,.65],[-a*0.72+1,-1,2.35]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<height+.2&&b.y+1.5>height)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
         }
         if(b.y< -8){this.eliminate(b);if(this.active.length<=ROUND_INFO[this.round].target)break;}
       }

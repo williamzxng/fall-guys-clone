@@ -16,31 +16,43 @@ Open http://127.0.0.1:5173. The preview serves `dist/`; run `npm run build` and 
 
 ## Play
 
-Customize your bean with six palettes, custom body/accent colors, and four patterns. Looks, name, and audio/graphics settings are saved in browser local storage.
+The lobby focuses on your bean and Play. Open Customize to use the Color, Pattern, and Headwear tabs: 12 palettes, custom body/accent colors, nine patterns, and eight headwear choices (including no hat). Bots use the same wardrobe. Looks, name, and audio/graphics settings are saved in browser local storage.
 
 | Input | Action |
 | --- | --- |
 | WASD / arrows | Move relative to the camera |
 | Space | Jump |
-| E / Ctrl | Dive |
-| Shift | Briefly grab a nearby bean |
-| Mouse drag | Orbit camera |
+| Left click / E / Ctrl | Dive |
+| Shift / right mouse | Briefly grab a nearby bean |
+| Mouse movement | Free 360° camera orbit, with vertical look |
+| Scroll wheel | Zoom camera |
+| Q / R | Optional camera rotation keys |
 | Escape | Pause/resume |
 
 1. **Tumble Run:** 60 → 40. Rotating sweepers, bounce bumpers, three gaps, a moving shuttle, checkpoints, and a finish line. First 40 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
 2. **Spin Cycle:** 40 → 20. Two counter-rotating beams, a shrinking arena, and a periodically missing floor wedge. At 100 seconds, a tie is resolved by proximity to the center.
 3. **Crumble Crown:** 20 → 1. Three layers of hex tiles crumble when stepped on. Upper layers eventually collapse to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center.
 
+Mouse capture is requested when starting/resuming a round; Escape releases it and pauses. If an embedded browser rejects pointer lock, mouse movement still rotates the camera without holding a button, and moving to the left/right edge keeps rotating indefinitely. Q/R remain available. Full mouse capture works in browsers that permit the Pointer Lock API.
+
 Eliminated players can spectate the rest of the show, change the followed bean, or restart. Qualified players spectate until the next round. Switching tabs pauses an active match.
+
+The race includes connected ramps rising from 0 to 11 world units, elevated gap crossings, launch pads, moving wrecking balls, and checkpoint respawns at the correct height. Survival has a raised central hill and two sweepers at different heights. The final retains three collapsing layers. The courses include inflatable rails, striped obstacles, balloons, pennants, and distant scenery.
+
+Original synthesized music includes drums, bass, chords, and melody. Separate sound effects cover steps, jumps, landings, dives, impacts, launch pads, tile cracks, checkpoints, respawns, countdowns, and results. Nearby bots add quieter effects. Sound/music toggles, music volume, mouse sensitivity, and graphics quality are available in Settings.
 
 ## Implementation
 
 - `src/simulation.mjs`: deterministic fixed-step physics, course collision, bot steering, eliminations, and round progression. Rendering-independent, using the same physics for all 60 participants.
 - `src/main.mjs`: Three.js rendering, procedural models and textures, camera, input, UI, audio, and persistence.
+- `src/characters.mjs`: smooth bean geometry, glossy materials, patterned skins, blinking eyes, shoes, and headwear.
+- `src/scenery.mjs`: ramps rendered from the shared collision profile and animated course scenery.
+- `src/audio.mjs`: gesture-unlocked Web Audio effects and original party music sequencer.
+- `src/controls.mjs`: camera-relative movement, spherical orbit, and browser-panel edge-turning fallback.
 - `src/style.css`, `src/index.html`: responsive lobby, creator, HUD, dialogs, and course previews.
 - `scripts/build.mjs`: copies static source and pinned Three.js modules into `dist/`.
 - `scripts/serve.mjs`: local preview server bound to loopback.
-- `tests/match.test.mjs`: full show progression, real finish-line qualification, idle-player elimination/spectating continuity, movement/cooldowns, respawns, gap jumping, and tile collapse.
+- `tests/match.test.mjs`: full show progression, real finish-line qualification, idle-player elimination/spectating continuity, movement/cooldowns, elevated respawns, gap jumping, tile collapse, ramp ascent/descent, launch pads, and full camera orbit.
 
 ```sh
 npm test
