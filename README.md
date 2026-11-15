@@ -22,7 +22,7 @@ Customize your bean with six palettes, custom body/accent colors, and four patte
 | --- | --- |
 | WASD / arrows | Move relative to the camera |
 | Space | Jump |
-| Ctrl / E | Dive |
+| E / Ctrl | Dive |
 | Shift | Briefly grab a nearby bean |
 | Mouse drag | Orbit camera |
 | Escape | Pause/resume |
