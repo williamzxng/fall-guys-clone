@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,trackHeight } from '../src/simulation.mjs';
-import {cameraRelativeInput,orbitPosition,edgeOrbit} from '../src/controls.mjs';
+import { Match,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE } from '../src/simulation.mjs';
+import {cameraRelativeInput,tankInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
   m.start();
@@ -57,5 +57,28 @@ test('launch pads and elevated checkpoints preserve vertical position',()=>{
 test('camera orbit supports full rotations and camera-relative directions',()=>{
  for(const yaw of [0,Math.PI/2,Math.PI,Math.PI*1.5,Math.PI*4]){const target={x:0,y:0,z:0};const camera=orbitPosition(target,yaw,.4,10),forward=cameraRelativeInput(0,1,yaw),right=cameraRelativeInput(1,0,yaw);assert.ok(camera.x*forward.x+camera.z*forward.z<0);assert.ok(Math.abs(right.x*forward.x+right.z*forward.z)<1e-10);}
  assert.ok(orbitPosition({x:0,y:0,z:0},0,1,10).y>orbitPosition({x:0,y:0,z:0},0,0,10).y+5);
- assert.equal(edgeOrbit(500,1000),0);assert.ok(edgeOrbit(0,1000)*4>Math.PI*2);assert.ok(edgeOrbit(1000,1000)<0);
+ assert.equal(edgeOrbit(500,1000),0);assert.ok(edgeOrbit(1000,1000)*4>Math.PI*2);assert.ok(edgeOrbit(0,1000)<0);
+});
+test('mouse right turns the view right, while mouse down looks downward',()=>{
+ const moved=mouseOrbit(0,.3,100,100);assert.ok(moved.yaw>0);assert.ok(moved.pitch>.3);
+ const view=cameraRelativeInput(0,1,moved.yaw),right=cameraRelativeInput(1,0,0);
+ assert.ok(view.x*right.x+view.z*right.z>0,'new view turns toward previous screen-right');
+ assert.ok(orbitPosition({x:0,y:0,z:0},0,moved.pitch,10).y>orbitPosition({x:0,y:0,z:0},0,.3,10).y);
+});
+test('tank steering turns in place, reverses without flipping, and ignores camera orbit',()=>{
+ const m=new Match({seed:33});m.survivors=[0];m.phase='playing';const b=m.player;b.x=0;b.z=0;
+ for(let i=0;i<30;i++)m.update(1/60,tankInput(1,0,b.angle,1/60));
+ assert.ok(b.angle< -1);assert.equal(b.x,0);assert.equal(b.z,0);
+ const heading=b.angle;
+ for(let i=0;i<30;i++)m.update(1/60,tankInput(0,1,b.angle,1/60));
+ assert.ok(b.x< -1);assert.equal(b.angle,heading);
+ const before=b.x;for(let i=0;i<60;i++)m.update(1/60,tankInput(0,-1,b.angle,1/60));
+ assert.ok(b.x>before);assert.equal(b.angle,heading);
+ const a=tankInput(0,1,heading,1/60);mouseOrbit(0,.3,200,0);assert.deepEqual(tankInput(0,1,heading,1/60),a);
+ m.update(1/60,{...tankInput(0,0,heading,1/60),dive:true});assert.ok(b.vx<0,'dive follows the bean facing');
+});
+test('smaller beans have matching physical spacing on wider platforms',()=>{
+ assert.ok(PROFILE.every(p=>p[4]>=26));assert.equal(BEAN_SCALE,.68);
+ const m=new Match({seed:33});m.survivors=[0,1];m.phase='playing';const a=m.player,b=m.beans[1];a.x=0;a.z=0;b.x=.8;b.z=0;b.think=10;b.target={x:.8,z:0};b.stun=10;
+ m.update(1/60);assert.equal(a.x,0,'beans with more than two collision radii do not push one another');assert.ok(BEAN_RADIUS*2<.8);
 });

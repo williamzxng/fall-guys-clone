@@ -15,6 +15,7 @@ export const PRESETS = [
 ];
 export const PATTERNS=['solid','stripes','spots','split','chevron','checker','stars','confetti','gradient'];
 export const HATS=['none','cap','beanie','crown','flower','propeller','party','headphones'];
+export const BEAN_SCALE=.68,BEAN_RADIUS=.39,BEAN_HEIGHT=1.4;
 export const ROUND_INFO = [
   {name:'Tumble Run', type:'RACE', subtitle:'A little chaos. A lot of running.', instruction:'Race to the finish! The first 40 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 40 QUALIFY', count:60, target:40, limit:120},
   {name:'Spin Cycle', type:'SURVIVAL', subtitle:'Stay light on your little feet.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 20 qualify.', goal:'LAST 20 QUALIFY', count:40, target:20, limit:100},
@@ -23,7 +24,7 @@ export const ROUND_INFO = [
 export const GAPS = [[34,37.5],[72,76],[113,116.5]];
 export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,174]];
 // [start, end, start height, end height, width] shared by collision and rendering.
-export const PROFILE=[[-15,8,0,0,22],[8,23,0,4,22],[23,34,4,4,22],[37.5,52,4,4,22],[52,65,4,8,18],[65,72,8,8,18],[76,88,8,8,18],[88,102,8,3,22],[102,113,3,3,22],[116.5,128,3,3,22],[128,148,3,11,20],[148,174,11,11,22]];
+export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,65,4,8,26],[65,72,8,8,26],[76,88,8,8,26],[88,102,8,3,30],[102,113,3,3,30],[116.5,128,3,3,30],[128,148,3,11,28],[148,174,11,11,30]];
 export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);return s?s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]):z<76&&z>72?8:z<37.5&&z>34?4:3;}
 export const LAUNCHERS=[{x:-6,z:123,r:1.65},{x:6,z:123,r:1.65}];
 export const PENDULUMS=[{z:93,phase:0},{z:157,phase:2}];
@@ -57,7 +58,7 @@ export class Match {
     ids.forEach((id,i)=>{
       const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?5+(i%3)*2.7:3+(i%3)*3.2;
       const slot=i===0?4:i===4?0:i;
-      Object.assign(b,{x:index===0?((slot%10)-4.5)*1.75:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*1.8:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,target:null,think:0,progress:0,falls:0,eliminatedAt:0});
+      Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,target:null,think:0,progress:0,falls:0,eliminatedAt:0});
     });
     if(index===2){
       const radius=1.32;
@@ -157,12 +158,12 @@ export class Match {
     for(const b of participants){
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
-      if(b.id===0){if(input.jump)this.jump(b);if(input.dive)this.dive(b,move.x||Math.sin(b.angle)*0.1,move.z||Math.cos(b.angle)*0.1);
-        if(input.grab&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.65&&Math.abs(b.y-o.y)<1.5);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
+      if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive)this.dive(b,Math.sin(b.angle),Math.cos(b.angle));
+        if(input.grab&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
       let len=Math.hypot(move.x,move.z);if(len>1){move.x/=len;move.z/=len;len=1;}
       const speed=(b.id===0?6.7:b.speed)*(this.round===2?0.65:1)*(b.grabbed>0?0.32:1);
       if(b.stun<=0&&b.dive<=0){const blend=Math.min(1,dt*(b.grounded?12:4));b.vx+=(move.x*speed-b.vx)*blend;b.vz+=(move.z*speed-b.vz)*blend;}
-      if(len>0.1)b.angle=Math.atan2(move.x,move.z);
+      if(len>0.1&&!(b.id===0&&Number.isFinite(input.heading)))b.angle=Math.atan2(move.x,move.z);
       const oldY=b.y,wasGrounded=b.grounded,impactSpeed=b.vy;b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
       const floor=this.floorAt(b.x,b.z,oldY);
       if(floor&&b.vy<=0&&((b.y<=floor.y&&oldY>=floor.y-0.15)||(wasGrounded&&Math.abs(oldY-floor.y)<0.55))){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=0.9;this.emit('crumble',{id:b.id});}}
@@ -173,7 +174,7 @@ export class Match {
         if(b.grounded){if(b.z>118)b.checkpoint=119;else if(b.z>78)b.checkpoint=79;else if(b.z>39.5)b.checkpoint=40;}
         if(b.checkpoint!==previousCheckpoint)this.emit('checkpoint',{id:b.id});
         if(b.y< -8){b.falls++;b.x=clamp(b.x,-7.5,7.5);b.z=b.checkpoint;b.y=trackHeight(b.z)+2;b.vx=b.vz=b.vy=0;b.stun=0.3;this.emit('respawn',{id:b.id});}
-        for(const o of BUMPERS){const d=dist(b,o),base=trackHeight(o.z);if(d<o.r+0.58&&b.y<base+2.2&&b.y>base-1){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+0.6);b.z=o.z+nz*(o.r+0.6);this.knock(b,nx,nz,9);}}
+        for(const o of BUMPERS){const d=dist(b,o),base=trackHeight(o.z);if(d<o.r+BEAN_RADIUS&&b.y<base+2.2&&b.y>base-1){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+BEAN_RADIUS+.02);b.z=o.z+nz*(o.r+BEAN_RADIUS+.02);this.knock(b,nx,nz,9);}}
         for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;const base=trackHeight(s.z);if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<base+0.85&&b.y>base-0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
         for(const p of PENDULUMS){const dx=b.x-pendulumX(this.time,p.phase),dz=b.z-p.z,d=Math.hypot(dx,dz),base=trackHeight(p.z);if(d<1.9&&b.y>base-1&&b.y<base+2.8)this.knock(b,dx/(d||1),dz/(d||1),10);}
         if(b.grounded&&LAUNCHERS.some(p=>dist(p,b)<p.r)){b.vy=15;b.vz=Math.max(8,b.vz);b.grounded=false;b.dive=.25;this.emit('launch',{id:b.id});}
@@ -181,15 +182,15 @@ export class Match {
       }else{
         if(this.round===1){
           const a=this.time*(1.05+this.time*0.008);
-          for(const [angle,direction,height] of [[a,1,.65],[-a*0.72+1,-1,2.35]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<height+.2&&b.y+1.5>height)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
+          for(const [angle,direction,height] of [[a,1,.65],[-a*0.72+1,-1,2.35]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<height+.2&&b.y+BEAN_HEIGHT>height)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
         }
         if(b.y< -8){this.eliminate(b);if(this.active.length<=ROUND_INFO[this.round].target)break;}
       }
     }
     // Soft body-to-body separation, with no special advantage for the human.
     for(let i=0;i<participants.length;i++)for(let j=i+1;j<participants.length;j++){
-      const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||Math.abs(a.y-b.y)>1.5)continue;
-      const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>0.001&&d<1.05){const force=(1.05-d)*0.25;a.x-=dx/d*force;a.z-=dz/d*force;b.x+=dx/d*force;b.z+=dz/d*force;}
+      const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||Math.abs(a.y-b.y)>BEAN_HEIGHT)continue;
+      const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>0.001&&d<BEAN_RADIUS*2){const force=(BEAN_RADIUS*2-d)*0.25;a.x-=dx/d*force;a.z-=dz/d*force;b.x+=dx/d*force;b.z+=dz/d*force;}
     }
     if(this.round===0&&(this.qualified.length>=40||this.time>=120)){
       if(this.qualified.length<40){for(const b of this.active.sort((a,b)=>b.progress-a.progress)){if(this.qualified.length>=40)break;this.qualify(b);}this.emit('timeout');}

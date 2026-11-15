@@ -1,11 +1,11 @@
 import * as THREE from './vendor/three.module.js';
-import { Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TRACKS, PROFILE, trackHeight, SWEEPERS, BUMPERS } from './simulation.mjs';
+import { BEAN_SCALE, BEAN_HEIGHT, Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TRACKS, PROFILE, trackHeight, SWEEPERS, BUMPERS } from './simulation.mjs';
 
 import {createBean,disposeBean,animateBeanExtra} from './characters.mjs';
 import {PartyAudio} from './audio.mjs';
 import {buildScenery} from './scenery.mjs';
-import {cameraRelativeInput,orbitPosition,edgeOrbit} from './controls.mjs';
-const audio=new PartyAudio();let scenery=null,sunLight=null,cameraDistance=11,customizing=false,mouseGrab=false,lastFootstep=0,captureFailed=false;
+import {cameraRelativeInput,tankInput,mouseOrbit,orbitPosition,edgeOrbit} from './controls.mjs';
+const audio=new PartyAudio();let scenery=null,sunLight=null,cameraDistance=13.5,customizing=false,mouseGrab=false,lastFootstep=0,captureFailed=false;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,16 +17,17 @@ if(!HATS.includes(appearance.hat))appearance.hat='none';
 if(!/^#[0-9a-f]{6}$/i.test(appearance.color))appearance.color=PRESETS[0].color;
 if(!/^#[0-9a-f]{6}$/i.test(appearance.accent))appearance.accent=PRESETS[0].accent;
 if(!PATTERNS.includes(appearance.pattern))appearance.pattern='solid';
-let preferences={sound:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,...load('bean-bash-settings-v2',{})};
+let preferences={sound:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,movement:'tank',...load('bean-bash-settings-v2',{})};
 let renderer,scene,camera,world,beanGroup,decor,hero,match=null,paused=false,inLobby=true;
 let modelMap=new Map(),tileMeshes=[],spinSectors=[],sweeperMeshes=[],shuttle=null;
 let lastTime=0,accumulator=0,globalTime=0,cameraYaw=0,cameraPitch=0.48,dragging=false,lastPointer={x:0,y:0};
 let spectatorId=0,lastCount=-1,toastUntil=0,resultShown=false,audioContext,musicTimer,lastDialogFocus;
+const occlusionRay=new THREE.Raycaster();let lastOcclusionCheck=0,sceneryOccluded=false;
 const keys=new Set();let jumpQueued=false,diveQueued=false;
 const matCache=new Map(),lookCache=new Map();
 const geometries={sphere:new THREE.SphereGeometry(1,16,12),body:new THREE.CapsuleGeometry(.58,.65,6,12),box:new THREE.BoxGeometry(1,1,1),cylinder:new THREE.CylinderGeometry(1,1,1,32),hex:new THREE.CylinderGeometry(1.3,1.3,.4,6),ring:new THREE.TorusGeometry(1,.12,8,36),circle:new THREE.CircleGeometry(1,20)};
 const mats={};
-function material(color,roughness=.72){const key=color+':'+roughness;if(!matCache.has(key))matCache.set(key,new THREE.MeshStandardMaterial({color,roughness}));return matCache.get(key);}
+function material(color,roughness=1){const key=color+':'+roughness;if(!matCache.has(key))matCache.set(key,new THREE.MeshStandardMaterial({color,roughness,metalness:0}));return matCache.get(key);}
 function mesh(geometry,color,x,y,z,sx=1,sy=1,sz=1,parent=world){const m=new THREE.Mesh(geometry,typeof color==='string'||typeof color==='number'?material(color):color);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.receiveShadow=true;parent.add(m);return m;}
 function box(color,x,y,z,sx,sy,sz,parent=world){return mesh(geometries.box,color,x,y,z,sx,sy,sz,parent);}
 function sphere(color,x,y,z,sx,sy,sz,parent=world){return mesh(geometries.sphere,color,x,y,z,sx,sy,sz,parent);}
@@ -39,7 +40,7 @@ function poseBean(model,b,time){
   d.pivot.rotation.z=b.stun>0?Math.sin(time*21)*.3:running?Math.sin(phase)*.07:0;
   d.pivot.position.y=b.dive>0?.65:running&&b.grounded?Math.abs(Math.sin(phase))*.075:0;
   d.arms.forEach((a,i)=>{a.rotation.x=running?Math.sin(phase+i*Math.PI)*.5:Math.sin(time*2+i)*.08;a.rotation.z=(i===0?-1:1)*(b.grabbed>0?1.3:b.grounded?.3:1.2);});
-  d.feet.forEach((f,i)=>{f.position.y=.17+(running&&b.grounded?Math.max(0,Math.sin(phase+i*Math.PI))*.2:0);});
+  d.legs.forEach((leg,i)=>{leg.rotation.x=b.dive>0?-.4:running?Math.sin(phase+i*Math.PI)*.65:0;});
   d.shadow.visible=b.grounded;const stretch=b.dive>0?1.05:b.grounded?1:1.04;d.pivot.scale.set(1/stretch,stretch,1/stretch);
 }
 function makeText(text,color='#253b3b',bg=null,w=512,h=128){
@@ -50,6 +51,7 @@ function makeText(text,color='#253b3b',bg=null,w=512,h=128){
 }
 function addCloud(x,y,z,scale=1){const g=new THREE.Group();world.add(g);g.position.set(x,y,z);g.scale.setScalar(scale);for(let i=0;i<4;i++)sphere('#f3fff6',(i-1.5)*1.9,Math.sin(i)*.6,0,1.7,1,1.2,g);return g;}
 function clearWorld(){
+  if(world){const owned=new Set();world.traverse(o=>{if(o.userData.ownedMaterial&&!owned.has(o.material)){owned.add(o.material);o.material.map?.dispose();o.material.dispose();}});}
   if(world){const disposed=new Set();for(const child of world.children){if(child===beanGroup){child.traverse(o=>{if(o.userData.shadow)disposeBean(o);});continue;}child.traverse(o=>{if(o.geometry&&!Object.values(geometries).includes(o.geometry)&&!disposed.has(o.geometry)){o.geometry.dispose();disposed.add(o.geometry);}if(o.material?.map?.isCanvasTexture&&o.material.type==='MeshBasicMaterial'){o.material.map.dispose();o.material.dispose();}});}scene.remove(world);}
   world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];shuttle=null;scenery=null;
 }
@@ -78,7 +80,7 @@ function updateLobbyFraming(){
 }
 function makeArch(z,label,color='#f85ca8'){
   const g=new THREE.Group();g.position.y=trackHeight(z);world.add(g);
-  box(color,-10,3,z,1,6,1,g);box(color,10,3,z,1,6,1,g);box(color,0,6,z,21,1.3,1,g);
+  box(color,-15,3,z,1,6,1,g);box(color,15,3,z,1,6,1,g);box(color,0,6,z,31,1.3,1,g);
   const sign=mesh(new THREE.PlaneGeometry(13,1.2),makeText(label,'#fffdf7'),0,6,z-.52,1,1,1,g);sign.rotation.y=Math.PI;
 }
 function addSweeper(x,z,length,y=0.65,color='#f675af'){
@@ -89,11 +91,11 @@ function addSweeper(x,z,length,y=0.65,color='#f675af'){
   sweeperMeshes.push(g);return g;
 }
 function buildCourse(){
-  clearWorld();camera.clearViewOffset();camera.fov=58;camera.updateProjectionMatrix();cameraYaw=0;cameraPitch=.4;cameraDistance=11;
-  const r=match.round;scene.background=new THREE.Color(r===2?'#d0c1ef':'#a8e6e7');scene.fog=new THREE.Fog(scene.background,85,210);
+  clearWorld();camera.clearViewOffset();camera.fov=62;camera.updateProjectionMatrix();cameraYaw=0;cameraPitch=.32;cameraDistance=13.5;
+  const r=match.round;scene.background=new THREE.Color('#26c6eb');scene.fog=new THREE.Fog('#c4f4f6',150,350);
   if(r===0){
     makeArch(-13,'LET’S WOBBLE!','#9070d8');makeArch(165,'FINISH!');
-    for(let z=162;z<165;z+=1.1)for(let x=-10.5;x<11;x+=1.1)box(((Math.round((z-162)/1.1)+Math.round((x+10.5)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.015,z,1.1,.04,1.1);
+    for(let z=162;z<165;z+=1.1)for(let x=-14.85;x<15;x+=1.1)box(((Math.round((z-162)/1.1)+Math.round((x+14.85)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.015,z,1.1,.04,1.1);
     for(const s of SWEEPERS)addSweeper(s.x,s.z,s.length);
     for(const o of BUMPERS){const y=trackHeight(o.z);cylinder('#ffe9a0',o.x,y+.2,o.z,o.r+.17,.4);cylinder('#eb62a5',o.x,y+1.15,o.z,o.r,1.7);for(let k=0;k<3;k++){const band=mesh(geometries.ring,'#fff4dc',o.x,y+.5+k*.55,o.z,o.r,o.r,o.r);band.rotation.x=Math.PI/2;}cylinder('#ffb9da',o.x,y+2.05,o.z,o.r,.22);}
     shuttle=box('#ffdc71',0,7.8,74,4.6,.4,4.2);
@@ -120,9 +122,9 @@ function buildCourse(){
     for(let i=0;i<5;i++){const a=i*Math.PI*2/5;const tip=mesh(new THREE.ConeGeometry(.35,1.2,4),'#ffe08a',Math.sin(a)*.8,.7,Math.cos(a)*.8,1,1,1,crown);sphere('#fff1bf',Math.sin(a)*.8,1.3,Math.cos(a)*.8,.13,.13,.13,crown);}
   }
   scenery=buildScenery({world,mesh,box,sphere,cylinder,material,geometries,makeText},r);
-  for(const b of match.participants){const model=createBean(b.look,b.id===0);beanGroup.add(model);modelMap.set(b.id,model);poseBean(model,b,0);}
+  for(const b of match.participants){const model=createBean(b.look,b.id===0);model.scale.setScalar(BEAN_SCALE);beanGroup.add(model);modelMap.set(b.id,model);poseBean(model,b,0);}
   const p=match.player.alive&&match.survivors.includes(0)?match.player:match.participants[0];spectatorId=p.id;
-  camera.position.set(p.x,p.y+8,p.z-12);camera.lookAt(p.x,p.y+1,p.z+3);
+  const startCamera=orbitPosition(p,0,.32,13.5);camera.position.set(startCamera.x,startCamera.y,startCamera.z);camera.lookAt(p.x,p.y+.95,p.z);
   $('#roundNumber').textContent=`${r+1} / 3`;$('.control-hints').classList.remove('faded');$('#roundName').textContent=ROUND_INFO[r].name;$('#roundGoal').textContent=ROUND_INFO[r].goal;
   $$('.round-progress i').forEach((e,i)=>e.classList.toggle('on',i<=r));
   $('#scoreLabel').textContent=r===0?'QUALIFIED':'REMAINING';resultShown=false;lastCount=-1;updateHUD();
@@ -149,8 +151,8 @@ function setCustomize(open){customizing=open;$('#creator').classList.toggle('hid
 function showDialog(html){document.exitPointerLock?.();mouseGrab=false;lastDialogFocus=document.activeElement;$('#dialog').innerHTML=html;const heading=$('#dialog').querySelector('h2');if(heading)heading.id='dialogTitle';$('#dialogBackdrop').classList.remove('hidden');$('#dialog').querySelector('button,input,select')?.focus();}
 function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialogBackdrop').classList.remove('finale');$('#dialog').innerHTML='';keys.clear();jumpQueued=diveQueued=false;lastDialogFocus?.focus?.();}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');toastUntil=globalTime+3;}
-function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>WASD</kbd> Move</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Pause</div></div><p>Move the mouse freely to look around. Scroll to zoom. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
-function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
+function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>W / S</kbd> Forward / back</div><div><kbd>A / D</kbd> Turn your bean</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Pause</div></div><p>Tank controls steer your bean independently of the camera. Move the mouse to look around, scroll to zoom, and press F to look forward. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. Camera-relative movement is available in Settings.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
+function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Movement</span><select id="movementSetting"><option value="tank" ${preferences.movement==='tank'?'selected':''}>Tank · character-relative</option><option value="camera" ${preferences.movement==='camera'?'selected':''}>Camera-relative</option></select></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
 function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'Climb the ramps. Dodge the wrecking balls. Bounce to the finish.':match.round===1?'Jump the low beam. Run under the high one. Keep clear of the disappearing floor.':'Keep moving across three crumbling layers. Last bean standing takes the crown.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
 
 function startMatch(){
@@ -159,7 +161,7 @@ function startMatch(){
 function returnLobby(){
   hideDialog();inLobby=true;paused=false;match=null;keys.clear();$('#hud').classList.add('hidden');document.body.classList.remove('playing');buildLobby();window.scrollTo(0,0);
 }
-function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;paused=true;keys.clear();showDialog(`<div class="dialog-eyebrow">TAKE A LITTLE BREATHER</div><h2>Wobble on hold.</h2><p>WASD move · Space jump · Left-click dive<br>Mouse look · Shift grab · Scroll zoom</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
+function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;paused=true;keys.clear();showDialog(`<div class="dialog-eyebrow">TAKE A LITTLE BREATHER</div><h2>Wobble on hold.</h2><p>W/S forward & back · A/D turn · Space jump<br>Mouse look · Left-click dive · F recenter</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
 function results(){
   if(resultShown)return;resultShown=true;const r=match.round;const won=r===2&&match.winner===0;const qualified=match.qualified.includes(0);const played=match.survivors.includes(0);const position=match.qualified.indexOf(0)+1;
   if(qualified)sound(r===2?'win':'qualified');
@@ -205,23 +207,31 @@ function updateCourse(dt){
   if(match.round===2){match.tiles.forEach((t,i)=>{const m=tileMeshes[i];m.visible=t.active&&t.y<=followed.y+1.6;if(Number.isFinite(t.life)&&t.active){m.scale.setScalar(Math.max(.3,Math.min(1,t.life/.9)));m.position.y=t.y-.2-Math.max(0,.9-t.life)*.4;}});const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
   const target=followed;
   if(!document.pointerLockElement&&captureFailed)cameraYaw+=edgeOrbit(lastPointer.x,innerWidth)*dt;
-  if(keys.has('KeyQ'))cameraYaw+=dt*1.8;if(keys.has('KeyR'))cameraYaw-=dt*1.8;
+  if(keys.has('KeyQ'))cameraYaw-=dt*1.8;if(keys.has('KeyR'))cameraYaw+=dt*1.8;
   const pos=orbitPosition(target,cameraYaw,cameraPitch,cameraDistance);
   const floor=match.floorAt(pos.x,pos.z,100);if(floor)pos.y=Math.max(pos.y,floor.y+.8);
-  camera.position.lerp(new THREE.Vector3(pos.x,pos.y,pos.z),1-Math.exp(-dt*16));camera.lookAt(target.x,target.y+1.15,target.z);
-  // Keep nearby contestants from filling the camera when looking up through the crowd.
-  const tx=target.x-camera.position.x,ty=target.y+1.15-camera.position.y,tz=target.z-camera.position.z,rayLength=Math.hypot(tx,ty,tz);
-  for(const b of match.participants){if(b.id===target.id)continue;const m=modelMap.get(b.id);if(!m?.visible)continue;const dx=b.x-camera.position.x,dy=b.y+1.1-camera.position.y,dz=b.z-camera.position.z,along=(dx*tx+dy*ty+dz*tz)/rayLength;const perpendicular=dx*dx+dy*dy+dz*dz-along*along;if(along>0&&along<rayLength-1&&perpendicular<1.3)m.visible=false;}
+  camera.position.lerp(new THREE.Vector3(pos.x,pos.y,pos.z),1-Math.exp(-dt*16));camera.lookAt(target.x,target.y+.95,target.z);
+  // Keep the actual crowd; draw a subtle silhouette only when our bean is obscured.
+  const tx=target.x-camera.position.x,ty=target.y+.75-camera.position.y,tz=target.z-camera.position.z,rayLength=Math.hypot(tx,ty,tz);
+  let obscured=false;
+  for(const b of match.participants){if(b.id===target.id||!modelMap.get(b.id)?.visible)continue;const dx=b.x-camera.position.x,dy=b.y+.7-camera.position.y,dz=b.z-camera.position.z,along=(dx*tx+dy*ty+dz*tz)/rayLength;const perpendicular=dx*dx+dy*dy+dz*dz-along*along;if(along>0&&along<rayLength-.5&&perpendicular<.5)obscured=true;}
+  if(target.id===0&&globalTime-lastOcclusionCheck>.12){
+    lastOcclusionCheck=globalTime;occlusionRay.set(camera.position,new THREE.Vector3(tx,ty,tz).normalize());occlusionRay.far=rayLength-.4;
+    sceneryOccluded=occlusionRay.intersectObjects(world.children.filter(o=>o!==beanGroup),true).some(hit=>!hit.object.material?.transparent);
+  }
+  for(const ghost of modelMap.get(0)?.userData.silhouette??[])ghost.visible=target.id===0&&(obscured||sceneryOccluded);
   if(sunLight){sunLight.position.set(target.x+12,target.y+22,target.z-8);sunLight.target.position.set(target.x,target.y,target.z);}
   const marker=$('#playerMarker');const playerModel=modelMap.get(0);
-  marker.classList.toggle('hidden',!playerModel?.visible||!match.survivors.includes(0));
-  if(playerModel?.visible){const v=new THREE.Vector3(match.player.x,match.player.y+2.6,match.player.z).project(camera);marker.style.left=`${(v.x*.5+.5)*innerWidth}px`;marker.style.top=`${(-v.y*.5+.5)*innerHeight}px`;}
+  const v=new THREE.Vector3(match.player.x,match.player.y+2.15,match.player.z).project(camera);
+  marker.classList.toggle('hidden',!playerModel?.visible||!match.survivors.includes(0)||v.z>1||Math.abs(v.x)>1||Math.abs(v.y)>1);
+  marker.classList.toggle('obscured',obscured||sceneryOccluded);marker.style.left=`${(v.x*.5+.5)*innerWidth}px`;marker.style.top=`${(-v.y*.5+.5)*innerHeight}px`;
   updateHUD();
 }
-function getInput(){
+function getInput(dt){
   const forward=(keys.has('KeyW')||keys.has('ArrowUp')?1:0)-(keys.has('KeyS')||keys.has('ArrowDown')?1:0);
   const right=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0);
-  const result={...cameraRelativeInput(right,forward,cameraYaw),jump:jumpQueued,dive:diveQueued,grab:mouseGrab||keys.has('ShiftLeft')||keys.has('ShiftRight')};jumpQueued=false;diveQueued=false;return result;
+  const movement=preferences.movement==='tank'?tankInput(right,forward,match.player.angle,dt):cameraRelativeInput(right,forward,cameraYaw);
+  const result={...movement,jump:jumpQueued,dive:diveQueued,grab:mouseGrab||keys.has('ShiftLeft')||keys.has('ShiftRight')};jumpQueued=false;diveQueued=false;return result;
 }
 const particles=[];
 function spawnPuff(b){for(let i=0;i<5;i++){const a=i*Math.PI*2/5,m=sphere('#fff4d7',b.x,b.y+.1,b.z,.1,.1,.1);particles.push({m,vx:Math.sin(a)*2,vz:Math.cos(a)*2,life:.35});}}
@@ -234,8 +244,8 @@ function frame(ms){
     decor.children.forEach((o,i)=>{o.rotation.z+=dt*.12*(i%2?1:-1);});
   }else if(match){
     if(!paused&&match.phase!=='results'){
-      accumulator+=dt;let input=null;
-      while(accumulator>=1/60){input??=getInput();match.update(1/60,input);input={...input,jump:false,dive:false};accumulator-=1/60;}
+      accumulator+=dt;
+      while(accumulator>=1/60){match.update(1/60,getInput(1/60));accumulator-=1/60;}
       for(const e of match.events){if(e.id===0||e.type==='go'){sound(e.type);if(e.type==='land')spawnPuff(match.player);if(e.type==='checkpoint')toast('Checkpoint!');}else if(e.id!=null&&['bonk','jump','land','launch'].includes(e.type)){const b=match.beans[e.id],d=Math.hypot(b.x-match.player.x,b.z-match.player.z);if(d<9)sound(e.type,.14*(1-d/9));}if(e.type==='qualified'&&e.id===0)toast(`Qualified! #${e.place} — watching the rest of the race.`);if(e.type==='eliminated'&&e.id===0)toast('A glorious tumble! You can watch or restart from the pause menu.');if(e.type==='respawn'&&e.id===0)toast('Back on your feet. Checkpoint respawn!');}match.events=[];
       if(match.player.grounded&&match.player.step-lastFootstep>.95){sound('step');lastFootstep=match.player.step;}updateParticles(dt);updateCourse(dt);
     }
@@ -261,13 +271,13 @@ function bindEvents(){
   $('#dialog').addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(!action)return;sound('click');
     if(action==='close')hideDialog();if(action==='start-round'){hideDialog();match.start();captureMouse();}if(action==='resume'){hideDialog();paused=false;captureMouse();}if(action==='lobby')returnLobby();if(action==='restart')startMatch();if(action==='next-round'){hideDialog();match.next();buildCourse();intro();}
   });
-  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';}save('bean-bash-settings-v2',preferences);});
+  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='movementSetting')preferences.movement=e.target.value;if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';}save('bean-bash-settings-v2',preferences);});
   document.addEventListener('keydown',e=>{
     if(e.code==='Tab'&&!$('#dialogBackdrop').classList.contains('hidden')){const focusables=[...$('#dialog').querySelectorAll('button,input,select')];const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}return;}
     if(e.code==='Escape'){if(inLobby){hideDialog();setCustomize(false);}else if(paused){hideDialog();paused=false;captureMouse();}else pause();return;}
     if(inLobby||paused||!$('#dialogBackdrop').classList.contains('hidden'))return;
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','ControlRight','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
-    if(!e.repeat){if(e.code==='Space')jumpQueued=true;if(['ControlLeft','ControlRight','KeyE'].includes(e.code))diveQueued=true;}
+    if(!e.repeat){if(e.code==='KeyF'){cameraYaw=-spectatorTarget().angle;cameraPitch=.32;}if(e.code==='Space')jumpQueued=true;if(['ControlLeft','ControlRight','KeyE'].includes(e.code))diveQueued=true;}
     keys.add(e.code);
   });
   document.addEventListener('keyup',e=>keys.delete(e.code));
@@ -275,17 +285,17 @@ function bindEvents(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){keys.clear();if(match&&!paused&&match.phase==='playing')pause();}});
   renderer.domElement.addEventListener('pointerdown',e=>{if(inLobby||paused||!$('#dialogBackdrop').classList.contains('hidden'))return;if(e.button===0){diveQueued=true;if(!document.pointerLockElement&&!captureFailed)captureMouse();}if(e.button===2)mouseGrab=true;});
   document.addEventListener('pointerup',e=>{if(e.button===2)mouseGrab=false;});
-  document.addEventListener('mousemove',e=>{if(inLobby||paused||!$('#dialogBackdrop').classList.contains('hidden')){lastPointer={x:e.clientX,y:e.clientY};return;}const dx=document.pointerLockElement?e.movementX:e.clientX-lastPointer.x,dy=document.pointerLockElement?e.movementY:e.clientY-lastPointer.y;lastPointer={x:e.clientX,y:e.clientY};cameraYaw-=clamp(dx,-250,250)*.0028*preferences.sensitivity;cameraPitch=clamp(cameraPitch+clamp(dy,-200,200)*.0026*preferences.sensitivity,-.18,1.22);});
+  document.addEventListener('mousemove',e=>{if(inLobby||paused||!$('#dialogBackdrop').classList.contains('hidden')){lastPointer={x:e.clientX,y:e.clientY};return;}const dx=document.pointerLockElement?e.movementX:e.clientX-lastPointer.x,dy=document.pointerLockElement?e.movementY:e.clientY-lastPointer.y;lastPointer={x:e.clientX,y:e.clientY};const orbit=mouseOrbit(cameraYaw,cameraPitch,dx,dy,preferences.sensitivity);cameraYaw=orbit.yaw;cameraPitch=orbit.pitch;});
   document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&match&&!paused&&match.phase==='playing'&&$('#dialogBackdrop').classList.contains('hidden'))pause();});
-  renderer.domElement.addEventListener('wheel',e=>{if(inLobby||paused)return;e.preventDefault();cameraDistance=clamp(cameraDistance+e.deltaY*.01,6,18);},{passive:false});
+  renderer.domElement.addEventListener('wheel',e=>{if(inLobby||paused)return;e.preventDefault();cameraDistance=clamp(cameraDistance+e.deltaY*.01,8,22);},{passive:false});
   renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
   window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);updateLobbyFraming();});window.addEventListener('scroll',updateLobbyFraming,{passive:true});
 }
 try{
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality==='high';renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;$('#world').appendChild(renderer.domElement);
-  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,250);
-  scene.add(new THREE.HemisphereLight('#fffdf2','#839ec8',1.9));const sun=new THREE.DirectionalLight('#fff5de',3);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-20;sun.shadow.camera.right=20;sun.shadow.camera.top=20;sun.shadow.camera.bottom=-20;sun.shadow.normalBias=.03;scene.add(sun);scene.add(sun.target);
-  const fill=new THREE.DirectionalLight('#c6c5ff',1.1);fill.position.set(-10,8,-10);scene.add(fill);
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality==='high';renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=1;$('#world').appendChild(renderer.domElement);
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,450);
+  scene.add(new THREE.HemisphereLight('#ffffff','#b9b5dc',2.1));const sun=new THREE.DirectionalLight('#ffffff',1.7);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-20;sun.shadow.camera.right=20;sun.shadow.camera.top=20;sun.shadow.camera.bottom=-20;sun.shadow.normalBias=.025;sun.shadow.bias=-.0002;sun.shadow.radius=4;scene.add(sun);scene.add(sun.target);
+  const fill=new THREE.DirectionalLight('#d1f5ff',.45);fill.position.set(-10,8,-10);scene.add(fill);
   buildLobby();refreshCreator();bindEvents();$('#loading').classList.add('hidden');requestAnimationFrame(frame);
   // Read-only diagnostics for local QA, without modifying live game outcomes.
   window.beanBash={get snapshot(){return match?{round:match.round+1,phase:match.phase,participants:match.survivors.length,alive:match.active.length,qualified:match.qualified.length,time:match.time,player:{x:match.player.x,y:match.player.y,z:match.player.z,alive:match.player.alive,qualified:match.player.qualified},drawCalls:renderer.info.render.calls}: {phase:'lobby',appearance:{...appearance},drawCalls:renderer.info.render.calls};}};
