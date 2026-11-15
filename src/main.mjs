@@ -94,7 +94,8 @@ function updateLobbyFraming(){
   if(!inLobby)return;
   camera.clearViewOffset();
   const w=innerWidth,h=innerHeight;
-  if(w<=800)camera.setViewOffset(w,h,0,h/2-(510-scrollY),w,h);
+  camera.fov=w<=800?THREE.MathUtils.radToDeg(2*Math.atan(h/1300)):37;camera.updateProjectionMatrix();
+  if(w<=800)camera.setViewOffset(w,h,0,h/2-(550-scrollY),w,h);
   else camera.setViewOffset(w,h,w*.01,h*.055,w,h);
 }
 function makeArch(z,label,color='#f85ca8'){
@@ -175,7 +176,7 @@ function updateMusic(){
   musicTimer=setInterval(()=>{if(!preferences.music||document.hidden||paused)return;try{audioContext??=new AudioContext();audioContext.resume();const o=audioContext.createOscillator(),g=audioContext.createGain();o.type='triangle';o.frequency.value=melody[beat++%melody.length];g.gain.setValueAtTime(.022,audioContext.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+.22);o.connect(g);g.connect(audioContext.destination);o.start();o.stop(audioContext.currentTime+.23);}catch{}},270);
 }
 function showDialog(html){lastDialogFocus=document.activeElement;$('#dialog').innerHTML=html;const heading=$('#dialog').querySelector('h2');if(heading)heading.id='dialogTitle';$('#dialogBackdrop').classList.remove('hidden');$('#dialog').querySelector('button,input,select')?.focus();}
-function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialog').innerHTML='';keys.clear();jumpQueued=diveQueued=false;lastDialogFocus?.focus?.();}
+function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialogBackdrop').classList.remove('finale');$('#dialog').innerHTML='';keys.clear();jumpQueued=diveQueued=false;lastDialogFocus?.focus?.();}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');toastUntil=globalTime+3;}
 function help(){
   showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">A QUICK BEAN BRIEFING</div><h2>Born to wobble.</h2><p>Race through three rounds with 59 bots. Keep your feet under you, make a few brave jumps, and be the last bean standing.</p><div class="help-grid"><div><kbd>W A S D</kbd> Move</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>CTRL / E</kbd> Dive</div><div><kbd>SHIFT</kbd> Grab</div><div><kbd>DRAG</kbd> Look around</div><div><kbd>ESC</kbd> Pause</div></div><p class="dialog-note">Arrow keys work too. Jump then dive to cross bigger gaps. Grab briefly slows a nearby bean. Release the mouse to use menus. Desktop keyboard + mouse recommended.</p><button class="primary-button" data-action="close">GOT IT. LET’S WOBBLE. <span>↗</span></button>`);
@@ -201,23 +202,26 @@ function results(){
   const title=r===2?(won?'A crown well wobbled!':'What a little legend.'):(qualified?'You made the cut!':played?'A glorious tumble.':'On to the next one.');
   const desc=r===2?(won?'Sixty beans entered. You outwobbled them all.':`${escapeHTML(match.beans[match.winner]?.name??'A very wobbly bean')} takes the crown! Your next good run is just a click away.`):(qualified?`You’re one of ${match.qualified.length} beans heading to ${ROUND_INFO[r+1].name}. Shake it off. There’s more chaos ahead.`:played?'You’re out of this show, but the good times don’t have to stop. Watch the remaining beans or jump into a fresh match.':`${match.qualified.length} beans survived. Let’s see who can go all the way.`);
   showDialog(`<div class="result"><div class="dialog-icon">${r===2?'♛':qualified?'✦':'↯'}</div><div class="dialog-eyebrow">${r===2?'THAT’S A WRAP':qualified?'QUALIFIED!':'ROUND OVER'}</div><h2>${title}</h2><p>${desc}</p><div class="result-stats"><div class="result-stat"><strong>${r===2?'1':match.qualified.length}</strong><small>${r===2?'WINNER':'QUALIFIED'}</small></div><div class="result-stat"><strong>${Math.floor(match.time)}s</strong><small>ROUND TIME</small></div>${r===0&&qualified?`<div class="result-stat"><strong>#${position}</strong><small>YOUR PLACE</small></div>`:''}</div><button class="primary-button" data-action="${r<2?'next-round':'restart'}">${r<2?(qualified?'NEXT ROUND':'KEEP SPECTATING'):'ONE MORE SHOW'} <span>↗</span></button>${!qualified&&r<2?'<button class="secondary-button" data-action="restart">Try again · New match</button>':''}<button class="secondary-button" data-action="lobby">Back to the bean creator</button></div>`);
+  if(r===2)$('#dialogBackdrop').classList.add('finale');
 }
 let confetti=[];
 function showWinner(){
   const winner=match.beans[match.winner];if(!winner)return;
   for(const model of modelMap.values())model.visible=false;
   const podium=cylinder('#fce7a1',winner.x,winner.y-.6,winner.z,2,.8);
-  const model=modelMap.get(winner.id);if(model){model.visible=true;model.position.y=winner.y;model.rotation.y=Math.PI;}
+  const model=modelMap.get(winner.id);if(model){model.visible=true;model.position.y=winner.y;model.rotation.y=.3;model.scale.setScalar(1.6);model.userData.pivot.rotation.set(0,0,0);}
+  camera.position.set(winner.x+5,winner.y+5,winner.z+10);camera.lookAt(winner.x+(innerWidth>1000?3:0),winner.y+1.6,winner.z);
   confetti=[];for(let i=0;i<80;i++){const m=box(['#ff77af','#ffdd69','#a68ce4','#73dccc'][i%4],winner.x+(Math.random()-.5)*14,winner.y+5+Math.random()*8,winner.z+(Math.random()-.5)*10,.12,.25,.05);confetti.push(m);}
 }
 function spectatorTarget(){
+  if(match.round===2&&match.phase==='results'&&match.winner!==null)return match.beans[match.winner];
   if(match.player.alive&&!match.player.qualified&&match.survivors.includes(0))return match.player;
   let b=match.beans[spectatorId];if(!b?.alive||b.qualified||!match.survivors.includes(b.id)){b=match.active[0]??match.participants[0];spectatorId=b.id;}
   return b;
 }
 function nextSpectator(){const a=match.active;if(!a.length)return;const index=a.findIndex(b=>b.id===spectatorId);spectatorId=a[(index+1)%a.length].id;}
 function updateHUD(){
-  if(!match)return;const r=match.round;const count=r===0?match.qualified.length:match.active.length;
+  if(!match)return;const r=match.round;const count=r===0||match.phase==='results'?match.qualified.length:match.active.length;
   $('#scoreValue').innerHTML=r===0?`${count} <span>/ 40</span>`:`${count} <span>/ ${match.survivors.length}</span>`;
   const seconds=Math.max(0,Math.ceil(ROUND_INFO[r].limit-match.time));$('#timer').textContent=`${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;
   const spectating=(!match.player.alive||match.player.qualified||!match.survivors.includes(0))&&match.phase!=='results';
