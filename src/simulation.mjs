@@ -1,0 +1,190 @@
+// Deterministic, renderer-independent game rules. All contestants use the same physics.
+export const PRESETS = [
+  {name:'Bubblegum', color:'#f85ca8', accent:'#ffd657'},
+  {name:'Ocean', color:'#36cddd', accent:'#2969ed'},
+  {name:'Citrus', color:'#ffc648', accent:'#ff7655'},
+  {name:'Galaxy', color:'#9b78f9', accent:'#ffb5e7'},
+  {name:'Mint chip', color:'#72dcb1', accent:'#287a79'},
+  {name:'Hot coral', color:'#ff795f', accent:'#fee6ab'},
+];
+export const ROUND_INFO = [
+  {name:'Tumble Run', type:'RACE', subtitle:'A little chaos. A lot of running.', instruction:'Race to the finish! The first 40 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 40 QUALIFY', count:60, target:40, limit:120},
+  {name:'Spin Cycle', type:'SURVIVAL', subtitle:'Stay light on your little feet.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 20 qualify.', goal:'LAST 20 QUALIFY', count:40, target:20, limit:100},
+  {name:'Crumble Crown', type:'FINAL', subtitle:'One crown. Make it yours.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:20, target:1, limit:150},
+];
+export const GAPS = [[34,37.5],[72,76],[113,116.5]];
+export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,174]];
+export const SWEEPERS = [{x:0,z:20,length:18,speed:1.5},{x:0,z:61,length:19,speed:-1.7},{x:0,z:102,length:18,speed:1.8},{x:0,z:148,length:20,speed:-2}];
+export const BUMPERS = [46,89,132].flatMap((z,row)=>[-7,0,7].map((x,i)=>({x:x+(row%2?1:0),z:z+(i%2?4:0),r:1.45})));
+export function rng(seed=42){return ()=>{seed|=0;seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296;};}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const NAMES=['Wobbles','Peachy','Noodle','Bloop','Jelly','Pickle','Mochi','Sprout','Pudding','Bubbles','Dumpling','Wiggles','Goober','Tater','Biscuit','Zippy','Pebble','Mango','Pip','Boba','Nugget','Pogo','Doodle','Squish','Miso','Waffles','Tofu','Poppy','Gizmo','Kiwi'];
+
+export class Match {
+  constructor({seed=Date.now(),look={...PRESETS[0],pattern:'solid'},name='You'}={}){
+    this.random=rng(seed); this.seed=seed; this.round=0; this.phase='intro'; this.events=[];
+    this.beans=Array.from({length:60},(_,i)=>({
+      id:i,name:i===0?name:`${NAMES[i%NAMES.length]} ${Math.floor(i/30)+1}`,
+      look:i===0?{...look}:{...PRESETS[Math.floor(this.random()*PRESETS.length)],pattern:['solid','stripes','spots','split'][Math.floor(this.random()*4)]},
+      skill:0.58+this.random()*0.42,speed:4.9+this.random()*1.4,alive:true,qualified:false,
+      x:0,y:0,z:0,vx:0,vy:0,vz:0,angle:0,grounded:true,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,
+      target:null,think:0,step:0,progress:0,falls:0,eliminatedAt:0,
+    }));
+    this.survivors=this.beans.map(b=>b.id); this.beginRound(0);
+  }
+  get player(){return this.beans[0];}
+  get participants(){return this.survivors.map(i=>this.beans[i]);}
+  get active(){return this.participants.filter(b=>b.alive&&!b.qualified);}
+  emit(type,data={}){this.events.push({type,...data});}
+  beginRound(index){
+    this.round=index;this.time=0;this.countdown=3.5;this.phase='intro';this.qualified=[];this.eliminated=[];this.winner=null;this.tiles=[];this.events=[];
+    const ids=this.survivors;
+    ids.forEach((id,i)=>{
+      const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?5+(i%3)*2.7:3+(i%3)*3.2;
+      const slot=i===0?4:i===4?0:i;
+      Object.assign(b,{x:index===0?((slot%10)-4.5)*1.75:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*1.8:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,target:null,think:0,progress:0,falls:0,eliminatedAt:0});
+    });
+    if(index===2){
+      const radius=1.32;
+      for(let layer=0;layer<3;layer++)for(let q=-8;q<=8;q++)for(let r=-8;r<=8;r++){
+        if(Math.abs(q+r)>8)continue;
+        this.tiles.push({id:this.tiles.length,q,r,x:Math.sqrt(3)*radius*(q+r/2),z:1.5*radius*r,y:8-layer*4,layer,life:Infinity,active:true});
+      }
+    }
+  }
+  start(){if(this.phase==='intro')this.phase='countdown';}
+  next(){if(this.phase!=='results'||this.round===2)return;this.survivors=[...this.qualified];this.beginRound(this.round+1);}
+  floorAt(x,z,oldY=100){
+    if(this.round===0){
+      if(Math.abs(x)>11)return null;
+      for(const [a,b] of TRACKS)if(z>=a&&z<=b)return {y:0};
+      // A sideways shuttle gives players another way across the middle gap.
+      if(z>=72&&z<=76&&Math.abs(x-Math.sin(this.time*1.4)*7)<2.3)return {y:0};
+      return null;
+    }
+    if(this.round===1){
+      const radius=this.spinRadius();
+      if(Math.hypot(x,z)>radius)return null;
+      const sector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));
+      const gone=this.spinMissingSector();
+      if(gone>=0&&sector===gone&&Math.hypot(x,z)>3)return null;
+      return {y:0};
+    }
+    let best=null;
+    for(const t of this.tiles){
+      if(!t.active||t.y>oldY+0.15)continue;
+      const dx=Math.abs(x-t.x),dz=Math.abs(z-t.z);
+      if(dx<=1.144&&dz<=1.32&&Math.sqrt(3)*dz+dx<=2.287&&(!best||t.y>best.y))best=t;
+    }
+    return best;
+  }
+  spinRadius(){return Math.max(3.6,14-Math.max(0,this.time-25)*0.1);}
+  spinMissingSector(){return this.time<30?-1:Math.floor((this.time-30)/7)%12;}
+  jump(b){if(b.grounded&&b.stun<=0){b.vy=8.1;b.grounded=false;this.emit('jump',{id:b.id});}}
+  dive(b,dx,dz){
+    if(b.cooldown>0||b.stun>0)return;
+    const len=Math.hypot(dx,dz)||1;b.vx=dx/len*11;b.vz=dz/len*11;b.vy=Math.max(b.vy,b.grounded?4:1.5);b.grounded=false;b.dive=0.5;b.cooldown=1.2;this.emit('dive',{id:b.id});
+  }
+  knock(b,x,z,strength=9){if(b.stun>0.3)return;b.vx=x*strength;b.vz=z*strength;b.vy=5;b.grounded=false;b.stun=0.65;this.emit('bonk',{id:b.id});}
+  eliminate(b){if(!b.alive||b.qualified)return;b.alive=false;b.eliminatedAt=this.time;this.eliminated.push(b.id);this.emit('eliminated',{id:b.id});}
+  qualify(b){if(b.qualified||!b.alive)return;b.qualified=true;this.qualified.push(b.id);this.emit('qualified',{id:b.id,place:this.qualified.length});}
+  endRound(){
+    if(this.phase!=='playing')return;
+    if(this.round===0){for(const b of this.active)this.eliminate(b);}
+    else if(this.round===1){for(const b of this.active)this.qualify(b);}
+    else {this.winner=this.active[0]?.id??this.eliminated.at(-1);if(this.winner!==undefined){const b=this.beans[this.winner];b.alive=true;this.qualify(b);}}
+    this.phase='results';this.emit('roundEnd',{round:this.round});
+  }
+  botInput(b,dt){
+    b.think-=dt;
+    if(this.round===0){
+      if(b.think<=0){
+        b.think=0.4+(1-b.skill)*0.8;
+        let x=b.target?.x??(this.random()-0.5)*17;
+        const obstacle=BUMPERS.find(o=>o.z>b.z&&o.z-b.z<7&&Math.abs(o.x-x)<2.5);
+        if(obstacle)x=clamp(obstacle.x+(b.x<obstacle.x?-3.1:3.1),-9.4,9.4);
+        b.target={x:clamp(x+(this.random()-0.5)*2,-9.5,9.5),z:180};
+      }
+      const nextGap=GAPS.find(([a])=>a>b.z&&a-b.z<0.95);
+      const danger=SWEEPERS.some(s=>Math.abs(b.z-s.z)<3&&this.random()<b.skill*0.08);
+      if(b.grounded&&(nextGap||danger)&&this.random()<b.skill)this.jump(b);
+      const crossingGap=GAPS.some(([a,end])=>b.z>a-0.2&&b.z<end);
+      if(crossingGap&&!b.grounded&&b.y>0.8&&b.cooldown<=0)this.dive(b,0,1);
+      return {x:clamp((b.target.x-b.x)*0.7,-0.7,0.7),z:1};
+    }
+    if(this.round===1){
+      if(b.think<=0){
+        const a=this.random()*Math.PI*2;const r=(0.25+this.random()*0.65)*this.spinRadius();
+        b.target={x:Math.sin(a)*r,z:Math.cos(a)*r};b.think=1+this.random()*2;
+      }
+      const a=this.time*(1.05+this.time*0.008);const d=Math.abs(Math.cos(a)*b.z-Math.sin(a)*b.x);
+      const d2=Math.abs(Math.cos(-a*0.72+1)*b.z-Math.sin(-a*0.72+1)*b.x);
+      if(b.grounded&&Math.min(d,d2)<2.4&&this.random()<b.skill*0.22)this.jump(b);
+    }else if(b.think<=0||!b.target||!b.target.active||dist(b,b.target)<0.45){
+      // Prefer unstepped neighboring hexes, but sometimes make a bad decision.
+      const floor=this.floorAt(b.x,b.z,b.y+0.2);
+      const layer=floor?.layer??clamp(Math.round((8-b.y)/4),0,2);
+      const candidates=this.tiles.filter(t=>t.active&&t.layer===layer&&dist(b,t)<3.3&&dist(b,t)>0.6);
+      let best=null,score=-Infinity;
+      for(const t of candidates){const occupied=this.active.filter(o=>o!==b&&dist(o,t)<1.5).length;const s=(t.life===Infinity?5:t.life)-dist(b,t)*0.3-occupied*1.5+this.random()*(1.8-b.skill);if(s>score){score=s;best=t;}}
+      b.target=best??{x:0,z:0};b.think=0.22+(1-b.skill)*0.35;
+      if(b.grounded&&floor?.life<0.4&&this.random()<b.skill*0.6)this.jump(b);
+    }
+    const dx=(b.target?.x??0)-b.x,dz=(b.target?.z??0)-b.z,len=Math.hypot(dx,dz);
+    return len>0.4?{x:dx/len,z:dz/len}:{x:0,z:0};
+  }
+  update(dt,input={}){
+    dt=Math.min(dt,1/30);
+    if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0){this.phase='playing';this.emit('go');}return;}
+    if(this.phase!=='playing')return;
+    this.time+=dt;
+    if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>65+tile.layer*30&&tile.life===Infinity)tile.life=1.2;}
+    const participants=this.active;
+    for(const b of participants){
+      b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);
+      const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
+      if(b.id===0){if(input.jump)this.jump(b);if(input.dive)this.dive(b,move.x||Math.sin(b.angle)*0.1,move.z||Math.cos(b.angle)*0.1);
+        if(input.grab&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.65&&Math.abs(b.y-o.y)<1.5);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
+      let len=Math.hypot(move.x,move.z);if(len>1){move.x/=len;move.z/=len;len=1;}
+      const speed=(b.id===0?6.7:b.speed)*(this.round===2?0.65:1)*(b.grabbed>0?0.32:1);
+      if(b.stun<=0&&b.dive<=0){const blend=Math.min(1,dt*(b.grounded?12:4));b.vx+=(move.x*speed-b.vx)*blend;b.vz+=(move.z*speed-b.vz)*blend;}
+      if(len>0.1)b.angle=Math.atan2(move.x,move.z);
+      const oldY=b.y;b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
+      const floor=this.floorAt(b.x,b.z,oldY);
+      if(floor&&b.y<=floor.y&&oldY>=floor.y-0.15&&b.vy<=0){b.y=floor.y;b.vy=0;b.grounded=true;if(this.round===2&&floor.life===Infinity)floor.life=0.9;}
+      b.step+=Math.hypot(b.vx,b.vz)*dt;
+      if(this.round===0){
+        b.progress=Math.max(b.progress,b.z);
+        if(b.grounded){if(b.z>118)b.checkpoint=119;else if(b.z>78)b.checkpoint=79;else if(b.z>39.5)b.checkpoint=40;}
+        if(b.y< -8){b.falls++;b.x=clamp(b.x,-8,8);b.z=b.checkpoint;b.y=2;b.vx=b.vz=b.vy=0;b.stun=0.3;this.emit('respawn',{id:b.id});}
+        for(const o of BUMPERS){const d=dist(b,o);if(d<o.r+0.58&&b.y<2.2){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+0.6);b.z=o.z+nz*(o.r+0.6);this.knock(b,nx,nz,9);}}
+        for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<0.85&&b.y> -0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
+        if(b.z>=164&&b.y>=-0.2&&this.qualified.length<40)this.qualify(b);
+      }else{
+        if(this.round===1){
+          const a=this.time*(1.05+this.time*0.008);
+          for(const [angle,direction] of [[a,1],[-a*0.72+1,-1]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<0.8&&b.y> -0.2)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
+        }
+        if(b.y< -8){this.eliminate(b);if(this.active.length<=ROUND_INFO[this.round].target)break;}
+      }
+    }
+    // Soft body-to-body separation, with no special advantage for the human.
+    for(let i=0;i<participants.length;i++)for(let j=i+1;j<participants.length;j++){
+      const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||Math.abs(a.y-b.y)>1.5)continue;
+      const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>0.001&&d<1.05){const force=(1.05-d)*0.25;a.x-=dx/d*force;a.z-=dz/d*force;b.x+=dx/d*force;b.z+=dz/d*force;}
+    }
+    if(this.round===0&&(this.qualified.length>=40||this.time>=120)){
+      if(this.qualified.length<40){for(const b of this.active.sort((a,b)=>b.progress-a.progress)){if(this.qualified.length>=40)break;this.qualify(b);}this.emit('timeout');}
+      this.endRound();
+    }else if(this.round>0&&this.active.length<=ROUND_INFO[this.round].target)this.endRound();
+    else if(this.round===1&&this.time>=100){
+      // Emergency tiebreak: longest survival, then proximity to the arena center.
+      const sorted=this.active.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+      for(const b of sorted.slice(20))this.eliminate(b);this.emit('timeout');this.endRound();
+    }else if(this.round===2&&this.time>=150){
+      const sorted=this.active.sort((a,b)=>b.y-a.y||Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+      for(const b of sorted.slice(1))this.eliminate(b);this.emit('timeout');this.endRound();
+    }
+  }
+}
