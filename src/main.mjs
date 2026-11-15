@@ -230,14 +230,15 @@ function updateHUD(){
   else if(match.phase==='playing'&&match.time<.7){$('#countdown').classList.remove('hidden');$('#countdown').textContent='GO!';}else $('#countdown').classList.add('hidden');
 }
 function updateCourse(dt){
+  const followed=spectatorTarget();
   for(const b of match.participants){const m=modelMap.get(b.id);if(!m)continue;m.visible=b.alive&&!b.qualified;if(m.visible)poseBean(m,b,globalTime);}
   if(match.round===0){sweeperMeshes.forEach((m,i)=>m.rotation.y=-match.time*SWEEPERS[i].speed);shuttle.position.x=Math.sin(match.time*1.4)*7;}
   if(match.round===1){
     const a=match.time*(1.05+match.time*.008);sweeperMeshes[0].rotation.y=-a;sweeperMeshes[1].rotation.y=a*.72-1;
     const radius=match.spinRadius(),gone=match.spinMissingSector();spinSectors.forEach((m,i)=>{m.visible=i!==gone;m.scale.setScalar(radius/14);});
   }
-  if(match.round===2){match.tiles.forEach((t,i)=>{const m=tileMeshes[i];m.visible=t.active;if(Number.isFinite(t.life)&&t.active){m.scale.setScalar(Math.max(.3,Math.min(1,t.life/.9)));m.position.y=t.y-.2-Math.max(0,.9-t.life)*.4;}});const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
-  const target=spectatorTarget();const distance=match.round===2?14:12;
+  if(match.round===2){match.tiles.forEach((t,i)=>{const m=tileMeshes[i];m.visible=t.active&&t.y<=followed.y+1.6;if(Number.isFinite(t.life)&&t.active){m.scale.setScalar(Math.max(.3,Math.min(1,t.life/.9)));m.position.y=t.y-.2-Math.max(0,.9-t.life)*.4;}});const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
+  const target=followed;const distance=match.round===2?14:12;
   const yOffset=6+cameraPitch*8;
   const desired=new THREE.Vector3(target.x+Math.sin(cameraYaw)*distance,target.y+yOffset,target.z-Math.cos(cameraYaw)*distance);
   camera.position.lerp(desired,1-Math.exp(-dt*5));camera.lookAt(target.x,target.y+1,target.z+1.5);
