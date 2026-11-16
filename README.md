@@ -16,7 +16,7 @@ Open http://127.0.0.1:5173. The preview serves `dist/`; run `npm run build` and 
 
 ## Play
 
-The lobby puts the Bean Bash logo and Play on the left, your bean beside them, and Randomize within one click. Open Customize to use the Color, Pattern, and Headwear tabs: 16 palettes, custom body/accent colors, 13 patterns, and 12 headwear choices (including no hat). Bots use the same wardrobe. Looks, name, and audio/graphics settings are saved in browser local storage.
+The lobby puts the Bean Bash logo and Play on the left, your bean in the center, and an always-open wardrobe on the right. Color, Pattern, and Headwear tabs offer 16 palettes, custom body/accent colors, 13 patterns, and 10 chunky accessories plus bare head. Bots use the same wardrobe. Looks, name, and audio/graphics settings are saved in browser local storage.
 
 | Input | Action |
 | --- | --- |
@@ -24,7 +24,8 @@ The lobby puts the Bean Bash logo and Play on the left, your bean beside them, a
 | V | Toggle camera-directed auto-run; W/S cancels |
 | Space | Jump |
 | Left click / E / Ctrl | Dive |
-| Shift / right mouse | Hold to carry a highlighted block; release on the placement preview to drop or stack. Otherwise grab a nearby bean |
+| Walk into a block | Push one of four large blocks along its guide lane until it docks against the wall |
+| Shift / right mouse | Brace against a push block or grab a nearby bean |
 | Jump toward an edge | Automatically mantle a reachable ledge in 0.34 seconds |
 | Mouse movement | Free 360° camera orbit, with vertical look |
 | Scroll wheel | Zoom camera |
@@ -32,9 +33,9 @@ The lobby puts the Bean Bash logo and Play on the left, your bean beside them, a
 | F | Recenter the camera behind your bean |
 | Escape | Open/close game menu |
 
-1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, four gaps, a moving shuttle, three breakaway-door rows, a mandatory full-width wall with four two-block building routes, a 20-unit summit, a 13-unit jump down, checkpoints, and a finish line. The player starts in the back row behind fifty rivals. First 30 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
-2. **Lollipop Loop:** 30 → 15. Accelerating counter-rotating beams with stronger knockback, a shrinking arena from eight seconds, and permanent floor drops from eleven seconds. Each slice flashes and wobbles for 1.8 seconds before falling. A 65-second fallback resolves ties by proximity to the center; five seeded checks finish naturally in about 20–21 seconds.
-3. **Honeycomb Heights:** 15 → 1. Each finalist starts on their own floating pad, five units above an untouched top tile, and hops into three layers of hex tiles that crumble when stepped on. Upper layers eventually collapse to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center.
+1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, four gaps, a moving shuttle, three breakaway-door rows, a full-width wall with four indestructible push blocks, a 20-unit summit, a 13-unit jump down, checkpoints, and a finish line. Push one block to the wall, jump onto it, then mantle the wall. Bots push and climb through the same physical rules. The player starts behind fifty rivals. First 30 finishers advance; at 120 seconds, unfilled places go to the furthest progress.
+2. **Lollipop Loop:** 30 → 15. A candy carousel with accelerating counter-rotating beams, four staggered pop-up marshmallows, and a gradually shrinking dance floor. Pop-up collars warn 1.25 seconds before rising. Floor slices warn 1.8 seconds before falling, beginning at 14 seconds. A 65-second fallback resolves ties; seeded checks finish naturally around 26–27 seconds.
+3. **Honeycomb Heights:** 15 → 1. Each finalist hops down from an individual floating pad into three honey-garden terraces. Purple spring tiles bounce, peach lightning tiles crumble faster, and mint cushions last longer. Outer rings begin a warned, gradual collapse before inner tiles to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center. Seeded checks finish naturally in approximately 25–30 seconds.
 
 Movement follows the visible camera: W runs toward its view direction; A/S/D move relative to that view. Old saved tank preferences are ignored. A stationary dive follows the current camera; a moving dive follows movement. V toggles auto-run, W/S cancels it, and opening a dialog or menu stops it. Mouse right looks right; mouse down looks down. F recenters behind the bean.
 
@@ -96,8 +97,14 @@ Lighting follows the official [Three.js post-processing manual](https://threejs.
 
 ## Padded playground update
 
-The race is 25% shorter. Two seeded door rows each contain two breakable routes; wrong doors wobble and reveal a cross, while real doors fold away. Bots explore unknown panels and follow discovered openings. The foam-block area offers a central raised route and open side lanes. Hold Shift or right mouse near a cube to carry it, release to drop, and place it over another cube to stack. Jump while carrying to build higher. Cubes have gravity, side contacts, stacking support and a fall reset; nearby hints explain the controls. Selected bots carry and build with the same rules.
+The race is 25% shorter. Three seeded door rows each contain two breakable routes; wrong doors stay firm and reveal a cross, while real doors fold away. Bots explore unknown panels and follow discovered openings. Four large grounded push blocks replace the old carry/stack system. Blocks dock at a wall spanning the full supported track width. Standing riders move with a block, mantles follow moving support, and crowd separation rechecks solid props to prevent clipping. Nearby hints explain pushing and climbing.
 
 Bean contacts now exchange equal momentum, compress briefly, and create small hops or quick tumbles. Body-contact control lock is at most 0.18 seconds, with a cooldown against repeated stun; obstacle hits release steering after 0.3 seconds. Ramp collision checks movement relative to the surface so a dive cannot tunnel into a slope while still travelling upward. Regression checks cover ramp starts, middles and joins at 30/60/120 updates per second.
 
 Surfaces share subtle stitched bump/roughness maps and rounded padded edges. Color zones, frosted mountains, fuller clouds and batched plants surround the course. Impact rings, dust puffs, falling panels and soft block landing squashes add feedback. Pointer-lock fallback waits for actual mouse movement before edge turning, preventing automatic rotation during keyboard-only play.
+
+## Toy-fair polish
+
+Body, accessory and padded surface materials use restrained clearcoat and sheen with a broad neutral reflection environment, following [Three.js physical material guidance](https://threejs.org/docs/pages/MeshPhysicalMaterial.html). Chunky hat shells sit on the head with small damped movement. Animated carousels and pinwheels frame survival; honey hives, floating flower gardens, and plush bees frame the finale. Decorative scenery stays beyond the playable arena.
+
+For local visual QA only, `?preview-round=2` or `?preview-round=3` selects that round when Play is pressed. This switch works exclusively on loopback hostnames and has no effect on the published site.

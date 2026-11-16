@@ -10,11 +10,11 @@ function accessoryGeometry(key,create){if(!accessoryGeometries.has(key)){const g
 function profileGeometry(key,points){return accessoryGeometry(key,()=>new THREE.LatheGeometry(points.map(p=>new THREE.Vector2(...p)),40));}
 function tubeGeometry(key,points,r=.012){return accessoryGeometry(key,()=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,6,false));}
 // Solid rounded fabric silhouettes; detail sits above the shell, never coplanar.
-const capShell=profileGeometry('cap-shell',[[0,0],[.45,0],[.52,.015],[.55,.055],[.55,.14],[.52,.25],[.46,.34],[.35,.41],[.21,.46],[.07,.48],[0,.48]]);
-const knitShell=profileGeometry('knit-shell',[[0,0],[.43,0],[.5,.04],[.54,.14],[.53,.27],[.49,.4],[.4,.52],[.27,.6],[.12,.64],[0,.65]]);
-const bucketShell=profileGeometry('bucket-shell',[[0,0],[.48,0],[.56,.05],[.55,.13],[.48,.41],[.43,.46],[.29,.49],[0,.49]]);
-const partyShell=profileGeometry('party-shell',[[0,0],[.36,0],[.42,.035],[.43,.085],[.39,.18],[.3,.41],[.18,.69],[.06,.93],[0,.97]]);
-const brimGeometry=accessoryGeometry('cap-brim',()=>{const shape=new THREE.Shape();shape.moveTo(-.47,0);shape.bezierCurveTo(-.66,.17,-.65,.48,-.39,.61);shape.bezierCurveTo(-.14,.72,.14,.72,.39,.61);shape.bezierCurveTo(.65,.48,.66,.17,.47,0);shape.bezierCurveTo(.18,-.11,-.18,-.11,-.47,0);const g=new THREE.ExtrudeGeometry(shape,{depth:.045,bevelEnabled:true,bevelThickness:.028,bevelSize:.035,bevelSegments:3,steps:1,curveSegments:20});g.rotateX(Math.PI/2);return g;});
+const capShell=profileGeometry('cap-shell-v10',[[0,0],[.46,0],[.56,.025],[.6,.1],[.6,.23],[.56,.36],[.47,.48],[.34,.56],[.17,.61],[0,.63]]);
+const knitShell=profileGeometry('knit-shell-v10',[[0,0],[.46,0],[.58,.04],[.61,.16],[.6,.34],[.55,.52],[.42,.67],[.26,.74],[.1,.76],[0,.76]]);
+const bucketShell=profileGeometry('bucket-shell-v10',[[0,0],[.52,0],[.62,.06],[.62,.2],[.57,.43],[.5,.52],[.33,.57],[0,.58]]);
+const partyShell=profileGeometry('party-shell-v10',[[0,0],[.42,0],[.49,.06],[.49,.14],[.44,.3],[.33,.55],[.2,.8],[.08,1],[0,1.03]]);
+const brimGeometry=accessoryGeometry('cap-brim-v10',()=>{const shape=new THREE.Shape();shape.moveTo(-.47,0);shape.bezierCurveTo(-.66,.17,-.65,.48,-.39,.61);shape.bezierCurveTo(-.14,.72,.14,.72,.39,.61);shape.bezierCurveTo(.65,.48,.66,.17,.47,0);shape.bezierCurveTo(.18,-.11,-.18,-.11,-.47,0);const g=new THREE.ExtrudeGeometry(shape,{depth:.085,bevelEnabled:true,bevelThickness:.045,bevelSize:.045,bevelSegments:4,steps:1,curveSegments:20});g.rotateX(Math.PI/2);return g;});
 let textureAnisotropy=1;
 export function configureCharacterTextures(maxAnisotropy=1){
  textureAnisotropy=Math.max(1,Math.min(8,Number.isFinite(maxAnisotropy)?maxAnisotropy:1));
@@ -36,7 +36,7 @@ function facePatch(rx,ry,offset){
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
 }
 const faceBorderGeometry=facePatch(.418,.382,.014),faceGeometry=facePatch(.391,.355,.037);
-function mat(color){if(!cache.has(color))cache.set(color,new THREE.MeshStandardMaterial({color,roughness:.85}));return cache.get(color);}
+function mat(color){if(!cache.has(color)){const m=new THREE.MeshPhysicalMaterial({color,roughness:.48,metalness:0,clearcoat:.24,clearcoatRoughness:.4,sheen:.22,sheenColor:'#fff4eb',sheenRoughness:.8});m.userData.shared=true;cache.set(color,m);}return cache.get(color);}
 function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){if(geo===cylinder){geo=softCylinder(sx,sy);sz=sz/sx;sx=sy=1;}const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
 function star(c,x,y,size){c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?size*.43:size;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}c.closePath();c.fill();}
 function skin(look,isHero){
@@ -58,7 +58,7 @@ function skin(look,isHero){
  case 'belly':c.beginPath();c.ellipse(128,168,110,80,0,0,Math.PI*2);c.fill();break;
  }
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;map.anisotropy=textureAnisotropy;
- const m=new THREE.MeshStandardMaterial({map,roughness:.85});m.userData={skinKey:key,references:1};patterns.set(key,m);return m;
+ const m=new THREE.MeshPhysicalMaterial({map,roughness:.5,metalness:0,clearcoat:.2,clearcoatRoughness:.4,sheen:.25,sheenColor:'#fff4eb',sheenRoughness:.8});m.userData={skinKey:key,references:1};patterns.set(key,m);return m;
 }
 export function createBean(look,isHero=false){
  // A small hierarchy: torso -> face/hat socket, shoulder pivots, hip pivots.
@@ -83,56 +83,59 @@ export function createBean(look,isHero=false){
  // Every accessory uses the same fitted head socket, including during a tumble.
  const accessory=new THREE.Group();accessory.scale.z=1.05;head.add(accessory);let propeller=null;
  const hat=look.hat||'none',accent=look.accent,cream='#fff2d8';
- const torus=(parent,color,x,y,z,r,thickness=.035)=>{const geo=accessoryGeometry(`trim:${r}:${thickness}`,()=>new THREE.TorusGeometry(r,thickness,8,40)),m=part(parent,geo,color,x,y,z);m.rotation.x=Math.PI/2;return m;};
- const badge=(parent,x,y,z,color=cream)=>{part(parent,sphere,color,x,y,z,.13,.115,.025);const mark=part(parent,softBox(.045,.11,.018,.018),accent,x,y,z+.027);mark.rotation.z=-.35;};
- const seams=(parent,offsetY=1.8)=>{for(const a of [-.75,.75,Math.PI]){const points=[[.557,.06],[.557,.14],[.527,.25],[.467,.34],[.357,.41],[.217,.46],[.077,.485],[0,.488]].map(([r,y])=>[Math.sin(a)*r,offsetY+y,Math.cos(a)*r]);part(parent,tubeGeometry('cap-seam:'+a,points,.009),look.color,0,0,0);} };
+ const torus=(parent,color,x,y,z,r,thickness=.065)=>{const geo=accessoryGeometry(`trim:${r}:${thickness}`,()=>new THREE.TorusGeometry(r,thickness,12,40)),m=part(parent,geo,color,x,y,z);m.rotation.x=Math.PI/2;return m;};
+ const badge=(parent,x,y,z,color=cream)=>{part(parent,softBox(.28,.24,.075,.075),color,x,y,z);const mark=part(parent,softBox(.06,.13,.045,.025),accent,x,y,z+.05);mark.rotation.z=-.3;};
+ const paddedBand=(color,y=1.85,r=.56)=>torus(accessory,color,0,y,0,r,.075);
  if(hat==='cap'||hat==='propeller'){
-   part(accessory,capShell,accent,0,1.8,0);part(accessory,brimGeometry,accent,0,1.84,.3);
-   const brimEdge=Array.from({length:25},(_,i)=>{const a=Math.PI*i/24;return [Math.cos(a)*.54,1.848,.41+Math.sin(a)*.5];});part(accessory,tubeGeometry('brim-stitch',brimEdge,.009),cream,0,0,0);
-   seams(accessory);badge(accessory,0,2.02,.52);part(accessory,sphere,look.color,0,2.3,0,.085,.045,.085);
+   // A dense dome, upholstered rim, and a genuinely thick curved bill.
+   part(accessory,capShell,accent,0,1.75,0);paddedBand(look.color,1.84,.55);
+   part(accessory,brimGeometry,accent,0,1.88,.32);badge(accessory,0,2.08,.575);
+   part(accessory,sphere,look.color,0,2.39,0,.12,.075,.12);
    if(hat==='propeller'){
-    part(accessory,softCylinder(.04,.21),cream,0,2.4,0);propeller=new THREE.Group();propeller.position.y=2.52;accessory.add(propeller);
-    for(const side of [-1,1]){const blade=part(propeller,sphere,side>0?'#fa8975':'#7ae5d0',side*.31,0,0,.37,.045,.13);blade.rotation.y=side*.18;}
-    part(propeller,sphere,'#ffe297',0,.035,0,.105,.085,.105);
+    part(accessory,softCylinder(.085,.19),cream,0,2.48,0);propeller=new THREE.Group();propeller.position.y=2.59;accessory.add(propeller);
+    for(const side of [-1,1]){const blade=part(propeller,sphere,side>0?'#fa8975':'#7ae5d0',side*.33,0,0,.42,.09,.19);blade.rotation.y=side*.22;}
+    part(propeller,sphere,'#ffe297',0,.045,0,.145,.12,.145);
    }
  }else if(hat==='beanie'){
-   part(accessory,knitShell,accent,0,1.76,0);part(accessory,softCylinder(.56,.18),look.color,0,1.86,0);
-   torus(accessory,accent,0,1.95,0,.525,.032);torus(accessory,accent,0,1.78,0,.525,.032);
-   for(let i=0;i<8;i++){const a=i*Math.PI/4,points=[[.548,.18],[.538,.27],[.498,.4],[.408,.52],[.278,.6],[.128,.64],[0,.66]].map(([r,y])=>[Math.sin(a)*r,1.76+y,Math.cos(a)*r]);part(accessory,tubeGeometry('knit-seam:'+i,points,.014),accent,0,0,0);}
-   part(accessory,sphere,cream,0,2.43,0,.2,.17,.2);badge(accessory,0,1.86,.564,cream);
+   part(accessory,knitShell,accent,0,1.73,0);
+   part(accessory,softCylinder(.62,.25),look.color,0,1.86,0);paddedBand(accent,1.98,.574);paddedBand(accent,1.75,.574);
+   // Broad knitted ribs read at gameplay distance, with no thin wire detailing.
+   for(let i=0;i<10;i++){const a=i*Math.PI/5,points=[[.6,.22],[.6,.34],[.55,.52],[.42,.67],[.26,.74],[.1,.76]].map(([r,y])=>[Math.sin(a)*r,1.73+y,Math.cos(a)*r]);part(accessory,tubeGeometry('knit-rib-v10:'+i,points,.025),accent,0,0,0);}
+   part(accessory,sphere,cream,.04,2.55,0,.25,.23,.25);badge(accessory,0,1.86,.627);
  }else if(hat==='crown'){
-   part(accessory,softCylinder(.54,.22),'#ffc64f',0,1.91,0);torus(accessory,'#ffe7a0',0,1.82,0,.52,.046);
-   const spike=accessoryGeometry('crown-lobe',()=>{const s=new THREE.Shape();s.moveTo(-.22,0);s.bezierCurveTo(-.18,.15,-.1,.21,-.065,.4);s.quadraticCurveTo(0,.53,.065,.4);s.bezierCurveTo(.1,.21,.18,.15,.22,0);s.closePath();const g=new THREE.ExtrudeGeometry(s,{depth:.07,bevelEnabled:true,bevelSize:.025,bevelThickness:.025,bevelSegments:3,steps:1,curveSegments:12});g.translate(0,0,-.035);return g;});
-   for(let i=0;i<5;i++){const a=i*Math.PI*2/5,p=part(accessory,spike,'#ffdb71',Math.sin(a)*.47,1.97,Math.cos(a)*.47);p.rotation.y=a;part(accessory,sphere,accent,Math.sin(a)*.55,1.92,Math.cos(a)*.55,.075,.085,.075);}
- }else if(hat==='flower'){
-   torus(accessory,accent,0,1.86,0,.5,.05);const flower=new THREE.Group();flower.position.set(-.29,2.05,.37);flower.rotation.z=.25;accessory.add(flower);
-   for(let i=0;i<6;i++){const a=i*Math.PI/3,p=part(flower,sphere,cream,Math.sin(a)*.18,Math.cos(a)*.18,0,.11,.185,.055);p.rotation.z=-a;}
-   part(flower,sphere,'#ffc65b',0,0,.06,.125,.125,.065);const leaf=part(accessory,sphere,'#79c997',-.51,1.96,.27,.19,.075,.035);leaf.rotation.z=-.5;
+   // A padded toy crown: five fat rounded lobes embedded into a broad cuff.
+   part(accessory,softCylinder(.59,.29),'#ffcd51',0,1.9,0);paddedBand('#ffeaa2',1.8,.55);
+   const lobe=accessoryGeometry('crown-lobe-v10',()=>{const shape=new THREE.Shape();shape.moveTo(-.22,0);shape.bezierCurveTo(-.24,.2,-.13,.3,-.1,.46);shape.quadraticCurveTo(0,.65,.1,.46);shape.bezierCurveTo(.13,.3,.24,.2,.22,0);shape.closePath();const g=new THREE.ExtrudeGeometry(shape,{depth:.16,bevelEnabled:true,bevelSize:.055,bevelThickness:.05,bevelSegments:4,steps:1,curveSegments:12});g.translate(0,0,-.08);return g;});
+   for(let i=0;i<5;i++){const a=i*Math.PI*2/5,p=part(accessory,lobe,'#ffdb71',Math.sin(a)*.47,1.98,Math.cos(a)*.47);p.rotation.y=a;part(accessory,sphere,accent,Math.sin(a)*.605,1.93,Math.cos(a)*.605,.105,.115,.1);}
  }else if(hat==='party'){
-   part(accessory,partyShell,accent,0,1.85,0);torus(accessory,cream,0,1.91,0,.41,.045);
-   const points=Array.from({length:65},(_,i)=>{const t=i/64,a=t*Math.PI*4,y=1.99+t*.67,r=.39*(1-t*.84);return [Math.sin(a)*r,y,Math.cos(a)*r];});part(accessory,tubeGeometry('party-spiral',points,.022),look.color,0,0,0);
-   part(accessory,sphere,cream,0,2.84,0,.115,.12,.115);const strap=part(accessory,ring,look.color,0,1.94,0,.475,.475,.475);strap.rotation.x=Math.PI/2;
+   part(accessory,partyShell,accent,0,1.78,0);paddedBand(cream,1.87,.46);
+   const points=Array.from({length:65},(_,i)=>{const t=i/64,a=t*Math.PI*3.4,y=2+t*.64,r=.44*(1-t*.79);return [Math.sin(a)*r,y,Math.cos(a)*r];});part(accessory,tubeGeometry('party-piping-v10',points,.045),look.color,0,0,0);
+   part(accessory,sphere,cream,0,2.83,0,.17,.18,.17);
  }else if(hat==='headphones'){
-   const points=Array.from({length:25},(_,i)=>{const a=i*Math.PI/24;return [Math.cos(a)*.65,1.55+Math.sin(a)*.59,-.04];});part(accessory,tubeGeometry('headphone-band',points,.075),'#47405f',0,0,0);
-   const cushion=Array.from({length:17},(_,i)=>{const a=.2*Math.PI+i*.6*Math.PI/16;return [Math.cos(a)*.65,1.55+Math.sin(a)*.575,-.04];});part(accessory,tubeGeometry('headphone-cushion',cushion,.045),accent,0,.045,0);
-   for(const sign of [-1,1]){part(accessory,sphere,'#4b435c',sign*.61,1.53,-.04,.14,.26,.23);part(accessory,sphere,accent,sign*.71,1.53,-.04,.12,.23,.21);const disk=part(accessory,softCylinder(.125,.025),cream,sign*.813,1.53,-.04);disk.rotation.z=Math.PI/2;}
+   const points=Array.from({length:25},(_,i)=>{const a=i*Math.PI/24;return [Math.cos(a)*.67,1.55+Math.sin(a)*.69,-.055];});part(accessory,tubeGeometry('headphone-band-v10',points,.12),'#514568',0,0,0);
+   const cushion=Array.from({length:17},(_,i)=>{const a=.22*Math.PI+i*.56*Math.PI/16;return [Math.cos(a)*.67,1.55+Math.sin(a)*.69,-.055];});part(accessory,tubeGeometry('headphone-cushion-v10',cushion,.083),accent,0,.035,.065);
+   for(const side of [-1,1]){part(accessory,sphere,'#514568',side*.61,1.53,-.05,.18,.31,.26);part(accessory,softBox(.27,.49,.43,.12),accent,side*.74,1.54,-.05);const disk=part(accessory,softCylinder(.15,.065),cream,side*.887,1.54,-.05);disk.rotation.z=Math.PI/2;}
  }else if(hat==='bucket'){
-   part(accessory,bucketShell,accent,0,1.79,0);const brim=part(accessory,softCylinder(.75,.09),accent,0,1.81,0);brim.scale.z=.95;
-   torus(accessory,look.color,0,1.91,0,.545,.028);torus(accessory,cream,0,1.795,0,.71,.012);badge(accessory,0,2.07,.51);
-   for(const side of [-1,1])part(accessory,sphere,'#756686',side*.47,2.15,.18,.018,.018,.018);
+   part(accessory,bucketShell,accent,0,1.76,0);
+   const brim=part(accessory,softCylinder(.8,.18),accent,0,1.8,0);brim.scale.z=.96;paddedBand(look.color,1.94,.595);
+   torus(accessory,cream,0,1.8,0,.755,.035);badge(accessory,0,2.11,.59);
  }else if(hat==='bow'){
-   torus(accessory,accent,0,1.86,0,.5,.038);const bow=new THREE.Group();bow.position.set(.09,2.08,.17);bow.rotation.z=-.13;accessory.add(bow);
-   for(const side of [-1,1]){const loop=part(bow,sphere,accent,side*.24,.055,0,.29,.22,.115);loop.rotation.z=side*.25;part(bow,sphere,look.color,side*.27,.06,.094,.125,.135,.02);const tail=part(bow,softBox(.18,.32,.07,.06),accent,side*.14,-.2,-.015);tail.rotation.z=side*.22;}
-   part(bow,softBox(.17,.24,.21,.07),accent,0,.025,.045);
+   // The bow is sewn to a thick headband, rather than floating above the head.
+   paddedBand(look.color,1.88,.52);const bow=new THREE.Group();bow.position.set(.06,2.1,.18);bow.rotation.z=-.14;accessory.add(bow);
+   for(const side of [-1,1]){const loop=part(bow,sphere,accent,side*.29,.08,0,.34,.29,.2);loop.rotation.z=side*.23;const tail=part(bow,softBox(.23,.36,.16,.085),accent,side*.19,-.2,-.045);tail.rotation.z=side*.27;}
+   part(bow,softBox(.25,.32,.34,.1),look.color,0,.04,.07);
  }else if(hat==='bunny'){
-   part(accessory,capShell,accent,0,1.79,0,1,.72,1);torus(accessory,look.color,0,1.84,0,.51,.04);
-   for(const side of [-1,1]){const ear=new THREE.Group();ear.position.set(side*.22,2.12,0);ear.rotation.z=-side*.16;accessory.add(ear);part(ear,sphere,accent,0,.35,0,.14,.46,.135);part(ear,sphere,'#ffc5d5',0,.39,.116,.076,.32,.027);}
-   part(accessory,sphere,cream,0,1.95,-.48,.14,.14,.12);
+   part(accessory,capShell,accent,0,1.75,0,1,.72,1);paddedBand(cream,1.84,.55);
+   for(const side of [-1,1]){const ear=new THREE.Group();ear.position.set(side*.25,2.13,0);ear.rotation.z=-side*.19;accessory.add(ear);part(ear,sphere,accent,0,.38,0,.21,.5,.2);part(ear,sphere,'#ffc5d5',0,.41,.177,.125,.34,.045);}
+   part(accessory,sphere,cream,0,1.97,-.54,.18,.18,.15);
  }else if(hat==='aviator'){
-   part(accessory,capShell,accent,0,1.79,0,1,.85,1);torus(accessory,'#f7dbb2',0,1.83,0,.51,.038);
-   for(const side of [-1,1]){part(accessory,sphere,accent,side*.5,1.7,-.08,.13,.27,.22);part(accessory,sphere,'#f1d4aa',side*.565,1.67,.04,.07,.19,.13);part(accessory,sphere,'#5a4a5d',side*.22,2.03,.45,.225,.155,.095);part(accessory,sphere,'#a7dfe9',side*.22,2.04,.533,.169,.108,.032);part(accessory,sphere,'#edfaff',side*.26,2.075,.56,.045,.016,.008);}
-   part(accessory,softBox(.11,.055,.06,.02),cream,0,2.03,.55);
+   part(accessory,capShell,accent,0,1.75,0,1,.86,1);paddedBand('#f7dbb2',1.82,.55);
+   for(const side of [-1,1]){part(accessory,sphere,accent,side*.53,1.73,-.075,.18,.31,.25);part(accessory,sphere,'#f1d4aa',side*.62,1.67,.04,.09,.22,.15);part(accessory,sphere,'#5a4a5d',side*.23,2.09,.5,.245,.19,.13);part(accessory,sphere,'#9cdce7',side*.23,2.1,.602,.18,.13,.055);part(accessory,sphere,'#edfaff',side*.27,2.145,.646,.05,.025,.012);}
+   part(accessory,softBox(.14,.09,.1,.035),cream,0,2.09,.6);
  }
+ // Give the headwear a little damped heft around its attachment, not the feet.
+ for(const child of accessory.children)child.position.y-=1.85;
+ accessory.position.y=1.85;
  const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=64;const sc=shadowCanvas.getContext('2d');
  const gradient=sc.createRadialGradient(32,32,4,32,32,31);gradient.addColorStop(0,'rgba(45,45,80,.3)');gradient.addColorStop(1,'rgba(45,45,80,0)');sc.fillStyle=gradient;sc.fillRect(0,0,64,64);
  const shadowMat=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false});
@@ -156,4 +159,7 @@ export function animateBeanExtra(model,time,speed=0,state={},dt=1/60){
  const d=model.userData,blend=1-Math.exp(-dt*28),blink=(time+d.blinkOffset)%4.3,hit=state.stun>0||(state.reactionKind==='hit'&&state.reaction>.4),shut=hit||blink<.13,air=state.grounded===false;
  d.eyes.forEach((eye,i)=>{const target=shut?.016:air?.12:.102;eye.scale.y+=(target-eye.scale.y)*blend;eye.rotation.z+=((hit?(i?-.2:.2):0)-eye.rotation.z)*blend;});
  if(d.propeller)d.propeller.rotation.y=time*(6+speed);
+ const target=(state.stun>0?Math.sin(time*13)*.045:Math.sin(time*5.2+d.blinkOffset)*Math.min(speed*.003,.018));
+ d.hatVelocity=(d.hatVelocity||0)+((target-d.accessory.rotation.z)*72-(d.hatVelocity||0)*13)*dt;
+ d.accessory.rotation.z+=d.hatVelocity*dt;
 }

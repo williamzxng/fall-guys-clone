@@ -80,3 +80,22 @@
 @media(max-width:700px){.welcome{top:90px;left:6%;right:auto;text-align:left}.welcome h1.game-logo{font-size:58px;letter-spacing:-3px;margin:15px 0}.welcome .eyebrow,.welcome p,.lobby-path{display:none}.lobby-actions{left:50%;transform:translateX(-50%);bottom:24px;width:280px}.avatar-caption{left:50%;bottom:203px;top:auto}.creator{left:5%;right:5%;top:auto;bottom:20px;width:auto;max-height:410px}.customizing .welcome,.customizing .lobby-actions,.customizing .avatar-caption{display:none}.course-photo{height:210px}.course-card-copy{padding:22px}.course-card-copy h2{font-size:29px!important}.course-card-bottom{gap:12px}.course-card-bottom .primary-button{min-width:150px;padding:12px!important}.course-card-bottom>strong{font-size:10px}#tourName{font-size:29px}#courseTour>div{bottom:74px}#skipTour{bottom:15px}#qualBanner strong{font-size:34px;padding:12px 24px}#qualBanner span{font-size:11px}}
 @media(prefers-reduced-motion:reduce){#qualBanner{animation:none}}
 .welcome h1.game-logo{-webkit-text-stroke:0}
+
+/* Always-open wardrobe: brand and play left, the bean center, choices right. */
+.welcome,.customizing .welcome{display:block;left:5%;top:20%;opacity:1;right:auto;text-align:left}
+.welcome h1.game-logo,.customizing .welcome h1.game-logo{font-size:clamp(58px,6.3vw,100px);letter-spacing:-4px}
+.welcome p,.customizing .welcome p{display:block;font-size:13px}.lobby-path,.customizing .lobby-path{display:flex}
+.lobby-actions,.customizing .lobby-actions{display:flex;left:5%;bottom:10%;width:245px;transform:none}
+.creator{top:100px;bottom:auto;right:3%;left:auto;width:300px;max-height:calc(100svh - 130px);padding:20px;overflow:auto;background:#fffdf5ed;border-radius:26px}
+.creator-heading h2{font-size:26px}.wardrobe-count{font:800 8px Outfit;letter-spacing:.7px;color:#ad7c9c}.creator-panel{min-height:220px}.creator-bottom>span{font-size:8px}
+.avatar-caption,.customizing .avatar-caption{display:block;left:48%;bottom:12%;top:auto;font-size:11px}
+.look-actions .randomize-button{font-size:13px}.creator-tabs{margin-bottom:4px}
+@media(max-width:1050px){.creator{width:270px;right:2%;padding:16px}.welcome,.customizing .welcome{left:4%}.lobby-actions,.customizing .lobby-actions{left:4%;width:200px}.welcome h1.game-logo,.customizing .welcome h1.game-logo{font-size:64px}.welcome p,.lobby-path,.customizing .welcome p,.customizing .lobby-path{display:none}.avatar-caption,.customizing .avatar-caption{display:none}}
+@media(max-width:700px){
+ #lobby{min-height:640px}.topbar{top:20px;left:4%;right:4%}.topbar .brand{font-size:15px}.topbar nav{gap:6px}.topbar .quiet-button{font-size:10px;padding:8px}
+ .welcome,.customizing .welcome{display:block;top:100px;left:5%}.welcome h1.game-logo,.customizing .welcome h1.game-logo{font-size:49px;letter-spacing:-3px;margin:15px 0}
+ .welcome .eyebrow{display:none}.creator{top:95px;right:3%;left:auto;bottom:auto;width:46%;max-height:calc(100svh - 120px);padding:13px;border-width:2px;border-radius:22px}
+ .creator-heading{display:block;margin-bottom:10px}.creator-heading h2{font-size:23px;margin:0 0 4px}.wardrobe-count{font-size:7px}.creator-tabs button{font-size:10px;padding:8px 4px}.creator-panel{min-height:220px;padding-top:12px}
+ .palettes{grid-template-columns:repeat(4,1fr);gap:9px 4px}.swatch{width:29px;height:29px}.custom-colors{gap:9px;flex-wrap:wrap}.creator .field-label{font-size:8px}.creator-bottom{flex-wrap:wrap;gap:8px}.creator-bottom>span{display:none}.patterns,.hats{grid-template-columns:repeat(2,1fr);gap:5px}.hat-button,.pattern-button{font-size:9px;padding:7px 2px}
+ .lobby-actions,.customizing .lobby-actions{display:flex;left:4%;bottom:35px;transform:none;width:43%;gap:12px}.lobby-actions .primary-button{font-size:16px;padding:16px 12px}.lobby-actions .primary-button>span{font-size:19px}.lobby-actions small{font-size:8px;text-align:left}.look-actions .randomize-button{font-size:11px}
+}

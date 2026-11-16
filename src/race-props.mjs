@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {DOOR_ROWS,STACK_ZONE,BLOCK_SIZE,BLOCK_HEIGHT,BUILD_LANES,pickupCandidate,placementTarget} from './race-toys.mjs';
+import {DOOR_ROWS,STACK_ZONE,BLOCK_SIZE,BLOCK_HEIGHT,BUILD_LANES,pushCandidate,BLOCK_DOCK} from './race-toys.mjs';
 import {smoothstep} from './motion.mjs';
 export function buildRaceProps(c,match){
  const {world,box,cylinder,sphere,mesh,material,makeText,geometries}=c,panels=[],blocks=[];
@@ -19,13 +19,28 @@ export function buildRaceProps(c,match){
   box('#d5b5f6',x,base+STACK_ZONE.height-.2,STACK_ZONE.front-.03,3.4,.4,.3);
  }
  for(const x of [-16.1,16.1]){cylinder('#ffd979',x,base+2.2,98,.38,4.4);sphere('#fff1b7',x,base+4.5,98,.46,.46,.46);}
- for(const p of match.blocks){const g=new THREE.Group();world.add(g);const colors=['#ffd563','#7bdcc8','#ff98bb','#81bfee'];const m=box(fabric(colors[p.id%4],'#ffffff55','block'),0,BLOCK_HEIGHT/2,0,BLOCK_SIZE,BLOCK_HEIGHT,BLOCK_SIZE,g);m.userData.ownedMaterial=true;m.castShadow=true;
-  for(const side of [-1,1]){const h=mesh(geometries.ring,'#fff2d6',0,.65,side*(BLOCK_SIZE/2+.025),.26,.16,.26,g);h.castShadow=true;}
-  blocks.push({p,g,m});g.position.set(p.x,p.y,p.z);
+ for(const p of match.blocks){
+  const g=new THREE.Group();world.add(g);const colors=['#ffd563','#7bdcc8','#ff98bb','#81bfee'];
+  const m=box(fabric(colors[p.id],'#ffffff44','block'),0,BLOCK_HEIGHT/2,0,BLOCK_SIZE,BLOCK_HEIGHT,BLOCK_SIZE,g);m.userData.ownedMaterial=true;m.castShadow=true;
+  // Broad padded push panels and chunky feet make their weight and purpose legible.
+  box('#fff2cf',0,.9,-BLOCK_SIZE/2-.035,2.7,.95,.15,g);
+  for(const x of [-1,0,1]){const grip=box(colors[p.id],x*.65,.9,-BLOCK_SIZE/2-.13,.18,.6,.13,g);}
+  for(const x of [-1.35,1.35])for(const z of [-1.35,1.35])box('#67708b',x,.1,z,.45,.2,.5,g);
+  const up=mesh(new THREE.PlaneGeometry(1.4,1.4),makeText('↑','#fff9df',null,512,512),0,BLOCK_HEIGHT+.028,0,1,1,1,g);up.rotation.x=-Math.PI/2;
+  // Shallow guide strips sit outside the block collision face, with a clear docking socket.
+  for(const side of [-1,1])box('#fff3da',p.x+side*2.25,base+.035,87.8,.12,.06,10.3);
+  box(colors[p.id],p.x,base+.04,BLOCK_DOCK,3.8,.06,3.8);
+  const lamp=sphere('#fff5d9',p.x,base+3.1,STACK_ZONE.front-.13,.22,.22,.12);
+  blocks.push({p,g,m,lamp});g.position.set(p.x,p.y,p.z);
  }
- const preview=box(new THREE.MeshBasicMaterial({color:'#b6ffe1',transparent:true,opacity:.38,depthWrite:false}),0,0,0,BLOCK_SIZE+.06,BLOCK_HEIGHT+.04,BLOCK_SIZE+.06);preview.userData.ownedMaterial=true;preview.visible=false;
  return {update(time,dt){for(const {d,g,m,badge} of panels){if(d.broken){const age=time-d.brokenAt;g.visible=age<1.5;g.rotation.x=smoothstep(age/.35)*1.3;g.position.y=d.y-Math.max(0,age-.25)**2*3;m.material.opacity=1-smoothstep((age-.5)/.8);badge.visible=false;}else{g.rotation.z=0;badge.visible=d.revealed;}}
-  const player=match.player,near=player.carryId===null?pickupCandidate(match,player):null,target=player.carryId!==null?placementTarget(match,player):null;preview.visible=!!target&&match.phase==='playing'&&player.alive&&!player.qualified;if(target)preview.position.set(target.x,target.y+BLOCK_HEIGHT/2,target.z);
-  for(const {p,g,m} of blocks){g.position.lerp(new THREE.Vector3(p.x,p.y,p.z),1-Math.exp(-dt*25));const squash=Math.sin(p.settled*18)*p.settled*.1;m.scale.set(1+squash*.5,1-squash,1+squash*.5);m.position.y=BLOCK_HEIGHT/2*(1-squash);g.rotation.z=p.heldBy!==null?Math.sin(time*6+p.id)*.025:0;m.material.emissive.set('#d0ffe4');m.material.emissiveIntensity=near?.id===p.id?.27:0;}
+  const player=match.player,near=pushCandidate(match,player);
+  for(const {p,g,m,lamp} of blocks){
+   // Position exactly on the physical top; lagging the whole block caused foot clipping.
+   g.position.set(p.x,p.y,p.z);const squash=Math.sin(p.settled*18)*p.settled*.035;
+   m.scale.set(1+squash*.25,1-squash,1+squash*.25);m.position.y=BLOCK_HEIGHT/2*(1-squash);
+   m.material.emissive.set('#fff6c6');m.material.emissiveIntensity=near?.id===p.id&&!p.docked?.08:0;
+   lamp.material=material(p.docked?'#92efb6':'#fff5d9');lamp.scale.setScalar(p.docked?1.15:1);
+  }
  }};
 }

@@ -23,10 +23,10 @@ function paddedSurfaceMaps(){
 }
 
 export function foamMaterial(color,roughness=.72){
- const tint=new THREE.Color(color),softness=Math.max(.45,Math.min(.98,Number.isFinite(roughness)?roughness:.72)),key=`${tint.getHexString()}:${softness.toFixed(3)}`;
+ const tint=new THREE.Color(color),softness=Math.max(.34,Math.min(.8,(Number.isFinite(roughness)?roughness:.72)-.2)),key=`${tint.getHexString()}:${softness.toFixed(3)}`;
  if(!materials.has(key)){
-  const maps=paddedSurfaceMaps(),material=new THREE.MeshStandardMaterial({color:tint,roughness:softness,metalness:0,bumpMap:maps.bump,bumpScale:.045,roughnessMap:maps.rough,envMapIntensity:.72});
-  material.name='Soft padded foam';material.userData.shared=true;materials.set(key,material);
+  const maps=paddedSurfaceMaps(),material=new THREE.MeshPhysicalMaterial({color:tint,roughness:softness,metalness:0,bumpMap:maps.bump,bumpScale:.018,roughnessMap:maps.rough,envMapIntensity:.65,clearcoat:.22,clearcoatRoughness:.42,sheen:.18,sheenColor:new THREE.Color('#fff0e8'),sheenRoughness:.82});
+  material.name='Squishy satin foam';material.userData.shared=true;materials.set(key,material);
  }
  return materials.get(key);
 }

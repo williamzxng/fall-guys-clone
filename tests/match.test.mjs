@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match,ROUND_INFO,RACE_FINISH,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,LAUNCHERS,spinSectorState } from '../src/simulation.mjs';
-import {grabBlock,updateBlocks,BLOCK_HEIGHT,DOOR_ROWS,collideRaceToys,placementTarget,pickupCandidate,STACK_ZONE} from '../src/race-toys.mjs';
+import {grabBlock,updateBlocks,BLOCK_HEIGHT,DOOR_ROWS,collideRaceToys,pushCandidate,STACK_ZONE,BLOCK_SIZE,BLOCK_DOCK} from '../src/race-toys.mjs';
+import {popBumperState,POP_BUMPERS,HEX_LIFE,hexDeadline,carouselAngle} from '../src/round-rules.mjs';
 import {collapsePose,tumblePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 import {tryMantle,updateMantle,MANTLE_DURATION} from '../src/mantle.mjs';
@@ -40,7 +41,7 @@ test('final tiles disappear only after being stepped on or layer timeout',()=>{
   const m=new Match({seed:1});m.survivors=m.survivors.slice(0,15);m.beginRound(2);m.phase='playing';
   const p=m.player;const tile=m.tiles.find(t=>t.q===0&&t.r===0&&t.layer===0);p.x=tile.x;p.z=tile.z;p.y=tile.y;
   m.update(1/60);assert.ok(Number.isFinite(tile.life));
-  for(let i=0;i<65;i++)m.update(1/60);assert.equal(tile.active,false);
+  for(let i=0;i<Math.ceil(HEX_LIFE[tile.kind]*60)+2;i++)m.update(1/60);assert.equal(tile.active,false);
   assert.ok(m.tiles.some(t=>t.active&&t.life===Infinity));
 });
 test('jumping clears a race gap with shared gravity and speed',()=>{
@@ -111,10 +112,10 @@ test('solid sweeper hubs keep beans outside the visible post',()=>{
 });
 test('survival warns before permanent floor drops and resolves without a timeout',()=>{
  const sector=2,angle=(sector+.5)*Math.PI/6,m=new Match({seed:40});m.survivors=m.survivors.slice(0,30);m.beginRound(1);
- m.time=9.5;assert.equal(spinSectorState(m.time,sector).warning,true);assert.ok(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8));
- m.time=11.01;assert.equal(spinSectorState(m.time,sector).active,false);assert.equal(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8),null);
+ m.time=12.5;assert.equal(spinSectorState(m.time,sector).warning,true);assert.ok(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8));
+ m.time=14.01;assert.equal(spinSectorState(m.time,sector).active,false);assert.equal(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8),null);
  m.time=50;assert.equal(m.floorAt(Math.cos(angle)*4,Math.sin(angle)*4),null,'dropped slices do not suddenly reappear');
- for(const seed of [12,40,77,123,777]){const show=new Match({seed});show.survivors=show.survivors.slice(0,30);show.beginRound(1);runRound(show);assert.equal(show.qualified.length,15);assert.ok(show.time>12&&show.time<35,'survival creates a quick, playable elimination round');}
+ for(const seed of [12,40,77,123,777]){const show=new Match({seed});show.survivors=show.survivors.slice(0,30);show.beginRound(1);runRound(show);assert.equal(show.qualified.length,15);assert.ok(show.time>12&&show.time<50,'survival creates a quick, playable elimination round');}
 });
 test('collapse warnings preserve the platform, then debris falls continuously and fades',()=>{
  const resting=collapsePose(Infinity),warning=collapsePose(.3),release=collapsePose(0),falling=collapsePose(-.2),gone=collapsePose(-1.2);
@@ -166,61 +167,81 @@ test('door rows always provide breakable routes and solid doors stay solid',()=>
  for(const breakable of [false,true]){const d=m.doors.find(d=>d.breakable===breakable);Object.assign(b,{x:d.x,z:d.z-.2,y:d.y,vz:7,vx:0});collideRaceToys(m,b,{x:d.x,z:d.z-1,y:d.y},BEAN_RADIUS);assert.equal(d.revealed,true);assert.equal(d.broken,breakable);if(!breakable)assert.ok(b.z<=d.z-.6);}
 });
 
-test('grabbed foam blocks follow, release, and settle on another block',()=>{
- const m=new Match({seed:20});m.survivors=[0];m.phase='playing';const b=m.player,p=m.blocks[4];Object.assign(b,{x:p.x,z:p.z-1.8,y:8,angle:0});
- assert.equal(grabBlock(m,b,true),true);assert.equal(b.carryId,p.id);assert.equal(p.heldBy,0);
- Object.assign(b,{x:-3.4,z:90.6,y:8,angle:0,vx:0,vz:0});grabBlock(m,b,false);assert.equal(b.carryId,null);assert.equal(p.heldBy,null);assert.equal(p.x,-3);assert.equal(p.z,92.8);
- for(let i=0;i<90;i++)updateBlocks(m,1/60);assert.ok(Math.abs(p.y-(8+BLOCK_HEIGHT))<.001);assert.equal(m.floorAt(-3,92.8,20).y,8+BLOCK_HEIGHT*2);
- // A jumper can land on the stack instead of passing through its top.
- Object.assign(b,{x:-3,z:92.8,y:10.6,vy:-5,vx:0,vz:0,grounded:false});m.update(1/30);assert.equal(b.y,10.5);assert.equal(b.grounded,true);
-});
 
 
-test('builders use the same carry and stacking rules as the player',()=>{
- const m=new Match({seed:40});m.start();let stacks=0;
- for(let i=0;i<60*45&&m.phase!=='results';i++){m.update(1/60);stacks+=m.events.filter(e=>e.type==='blockDrop'&&e.stacked).length;m.events=[];}
- assert.ok(stacks>=1,'bots physically carry and stack foam blocks');assert.equal(m.qualified.length,30);
-});
 
-test('a released block cannot remain embedded inside the climbing platform',()=>{
- const m=new Match({seed:18}),p=m.blocks[4];Object.assign(p,{x:0,z:96,y:8.5,vx:0,vy:0,vz:0});updateBlocks(m,1/60);
- assert.ok(p.z<=STACK_ZONE.front-1.1||p.z>=STACK_ZONE.back+1.1||Math.abs(p.x)>=STACK_ZONE.halfWidth+1.1);
-});
+
+
+
 
 test('the player starts at the back with fifty rivals in front',()=>{
  const m=new Match({seed:9});assert.equal(m.player.z,Math.min(...m.participants.map(b=>b.z)));assert.equal(m.participants.filter(b=>b.z>m.player.z).length,50);
  assert.equal(new Set(m.participants.map(b=>`${b.x}:${b.z}`)).size,60);
 });
 
-test('holding grab acquires a nearby block and the preview matches the released stack',()=>{
- const m=new Match({seed:15}),b=m.player,p=m.blocks[4],base=m.blocks[0];m.survivors=[0];m.phase='playing';Object.assign(b,{x:p.x,z:p.z-4,y:8,angle:0});
- assert.equal(grabBlock(m,b,true),false);b.z=p.z-2.9;assert.equal(pickupCandidate(m,b),p);assert.equal(grabBlock(m,b,true),true);
- Object.assign(b,{x:base.x+.8,z:base.z-2.2,y:8,angle:0});const target=placementTarget(m,b);assert.ok(target.stacked);grabBlock(m,b,false);
- assert.equal(p.x,target.x);assert.equal(p.z,target.z);for(let i=0;i<30;i++)updateBlocks(m,1/60);assert.equal(p.y,target.y);
- // Supporting blocks stay put when someone grabs the top of the stack.
- b.pickupCooldown=0;Object.assign(b,{x:base.x,z:base.z-2,y:8,angle:0});assert.equal(pickupCandidate(m,b),p);
-});
 
-test('the mandatory wall cannot be bypassed on either side or mantled from one block',()=>{
- for(const x of [-14.3,-11,0,11,14.3]){const m=new Match({seed:1});m.survivors=[0];m.phase='playing';m.blocks=[];const b=m.player;Object.assign(b,{x,z:92,y:8,angle:0});
-  for(let i=0;i<180;i++)m.update(1/60,{z:1,jump:i%50===0,dive:i%50===20});assert.ok(b.z<STACK_ZONE.front,'wall spans every supported lane');assert.equal(b.falls,0);
- }
- const m=new Match({seed:1}),b=m.player;Object.assign(b,{x:0,z:93.6,y:10.8,vy:0,grounded:false,carryId:null});assert.equal(tryMantle(m,b,{x:0,z:1}),false,'a single-block jump cannot reach the wall lip');
-});
 
-test('jumping onto a two-block stack and then mantling the wall completes a real climb',()=>{
- const m=new Match({seed:1});m.survivors=[0];m.phase='playing';const b=m.player,base=m.blocks[1],top=m.blocks[5];Object.assign(top,{x:base.x,z:base.z,y:9.25});m.blocks=[base,top];
- Object.assign(b,{x:base.x,z:base.z-1.65,y:8,vz:0,angle:0});let mantles=0,reachedTop=false;
- for(let i=0;i<170;i++){m.update(1/60,{z:1,jump:b.grounded});mantles+=m.events.filter(e=>e.type==='mantle').length;reachedTop ||= b.z>94&&b.z<102&&b.y>=12.35;m.events=[];}
- assert.ok(mantles>=2);assert.ok(reachedTop);assert.ok(b.z>102,'climbs over and drops down the far side');assert.equal(b.falls,0);
-});
 
-test('a mantle releases control quickly and cancels if its supporting block is taken',()=>{
- const m=new Match({seed:1}),b=m.player,p=m.blocks[0];Object.assign(b,{x:p.x,z:p.z-1.48,y:9.25-.7,vy:0,grounded:false});assert.ok(tryMantle(m,b,{x:0,z:1}));
- for(let i=0;i<Math.ceil(MANTLE_DURATION*60)+1;i++)updateMantle(m,b,1/60);assert.equal(b.mantle,null);assert.equal(b.grounded,true);assert.equal(b.y,9.25);
- Object.assign(b,{x:p.x,z:p.z-1.48,y:8.55,vy:0,grounded:false,mantleCooldown:0});assert.ok(tryMantle(m,b,{x:0,z:1}));p.heldBy=1;assert.equal(updateMantle(m,b,1/60),false);assert.equal(b.mantle,null);
-});
+
+
+
+
 
 test('all course fly-throughs end exactly at the starting follow camera',()=>{
  const finish=[1,5,-20,1,1,-10];for(let round=0;round<3;round++){for(let i=0;i<=100;i++)assert.ok(courseShot(round,i/100,finish).every(Number.isFinite));assert.deepEqual(courseShot(round,1,finish),finish);}
+});
+
+
+test('four large blocks stay grounded, push by contact, and dock stably at the wall',()=>{
+ for(const dt of [1/30,1/60,1/120]){
+  const m=new Match({seed:20});m.survivors=[0];m.phase='playing';assert.equal(m.blocks.length,4);const b=m.player,p=m.blocks[1];Object.assign(b,{x:p.x,z:p.z-BLOCK_SIZE/2-.4,y:8,angle:0});
+  assert.equal(pushCandidate(m,b),p);grabBlock(m,b,true);assert.equal(b.carryId,null);assert.equal(p.heldBy,null);
+  for(let i=0;i<7/dt;i++){m.update(dt,{z:1,grab:true});assert.equal(p.y,8);assert.ok(b.y>=8);assert.ok(p.z<=BLOCK_DOCK);}
+  assert.ok(p.docked);assert.equal(p.z,BLOCK_DOCK);const z=p.z;for(let i=0;i<60;i++)m.update(dt,{z:1});assert.equal(p.z,z);assert.equal(p.heldBy,null);
+ }
+});
+
+test('a standing bean rides a moving block without clipping through its top',()=>{
+ const m=new Match({seed:4});m.survivors=[0];m.phase='playing';const p=m.blocks[0],b=m.player;Object.assign(b,{x:p.x,z:p.z,y:p.y+BLOCK_HEIGHT,grounded:true});const start=b.z;
+ for(let i=0;i<90;i++){p.push=3;p.pushTTL=.12;m.update(1/60);assert.equal(b.y,p.y+BLOCK_HEIGHT);assert.equal(b.grounded,true);assert.ok(Math.abs(b.z-p.z)<.001);}
+ assert.ok(b.z>start+3);
+});
+
+test('crowd correction cannot shove a bean inside a block or through the wall',()=>{
+ const m=new Match({seed:4});m.survivors=[0,1];m.phase='playing';const [a,b]=m.participants,p=m.blocks[0];
+ Object.assign(a,{x:p.x,z:p.z-BLOCK_SIZE/2-BEAN_RADIUS,y:8,vx:0,vz:0});Object.assign(b,{x:a.x,z:a.z-.15,y:8,vx:0,vz:0});m.botInput=()=>({x:0,z:1});m.update(1/60);assert.ok(a.z<=p.z-BLOCK_SIZE/2-BEAN_RADIUS+.01);assert.ok(a.y>=8);
+});
+
+test('bots push real blocks to the wall and climb them to finish',()=>{
+ for(const seed of [12,40,777]){const m=new Match({seed});let docks=0;m.start();for(let i=0;i<60*80&&m.phase!=='results';i++){m.update(1/60);docks+=m.events.filter(e=>e.type==='blockDock').length;m.events=[];}
+  assert.ok(docks>=1);assert.equal(m.qualified.length,30);assert.ok(m.time<80);assert.ok(m.qualified.every(id=>m.beans[id].z>=RACE_FINISH));
+ }
+});
+
+test('the wall blocks every lane until a push block provides a climbing step',()=>{
+ for(const x of [-14.3,-11,0,11,14.3]){const m=new Match({seed:1});m.survivors=[0];m.phase='playing';m.blocks=[];const b=m.player;Object.assign(b,{x,z:92,y:8,angle:0});
+  for(let i=0;i<180;i++)m.update(1/60,{z:1,jump:i%50===0,dive:i%50===20});assert.ok(b.z<STACK_ZONE.front);assert.equal(b.falls,0);
+ }
+ const m=new Match({seed:1});m.survivors=[0];m.phase='playing';const b=m.player,p=m.blocks[1];p.z=BLOCK_DOCK;p.docked=true;Object.assign(b,{x:p.x,z:p.z-BLOCK_SIZE/2-.5,y:8,angle:0});let mantles=0,reached=false;
+ for(let i=0;i<230;i++){m.update(1/60,{z:1,jump:b.grounded});mantles+=m.events.filter(e=>e.type==='mantle').length;reached ||= b.z>94&&b.y>=12.35;m.events=[];}
+ assert.ok(mantles>=1);assert.ok(reached);assert.ok(b.z>102);assert.equal(b.falls,0);
+});
+
+test('mantling follows moving support and finishes promptly',()=>{
+ const m=new Match({seed:1}),b=m.player,p=m.blocks[0];m.survivors=[0];Object.assign(b,{x:p.x,z:p.z-BLOCK_SIZE/2-.35,y:p.y+BLOCK_HEIGHT-.7,vy:0,grounded:false});assert.ok(tryMantle(m,b,{x:0,z:1}));
+ for(let i=0;i<Math.ceil(MANTLE_DURATION*60)+1;i++){p.push=3;p.pushTTL=.12;updateBlocks(m,1/60);updateMantle(m,b,1/60);}assert.equal(b.mantle,null);assert.equal(b.grounded,true);assert.equal(b.y,8+BLOCK_HEIGHT);assert.ok(b.z>82);
+});
+
+test('pop-up bumpers warn before rising and use the same physical collision shape',()=>{
+ for(const p of POP_BUMPERS){const start=6+p.id*1.7;assert.equal(popBumperState(start+.5,p.id).warning,true);assert.equal(popBumperState(start+.5,p.id).rise,0);assert.equal(popBumperState(start+5,p.id).active,false);
+  let peak=0;for(let t=0;t<25;t+=.05){const state=popBumperState(t,p.id),a=carouselAngle(t);peak=Math.max(peak,state.rise);if(Math.abs(-Math.sin(a)*p.x+Math.cos(a)*p.z)<1.25)assert.equal(state.rise,0,'marshmallows retract beneath the sweeper');}assert.ok(peak>.95);
+ }
+ const m=new Match({seed:12});m.survivors=m.survivors.slice(0,30);m.beginRound(1);m.phase='playing';m.time=8;const b=m.player;Object.assign(b,{x:-4.1,z:-5,y:0,grounded:true});m.update(1/60);assert.ok(b.impactCooldown>0);assert.ok(b.vy>0);
+});
+
+test('honeycomb variants change footing and outer rings expire before the center',()=>{
+ const m=new Match({seed:12});m.survivors=[0,1];m.beginRound(2);m.startPads.forEach(p=>p.active=false);m.phase='playing';
+ assert.equal(new Set(m.tiles.map(t=>t.kind)).size,4);
+ for(const kind of ['brittle','cushion','spring']){const t=m.tiles.find(t=>t.kind===kind&&t.layer===0),b=m.player;Object.assign(b,{x:t.x,z:t.z,y:t.y+.03,vy:-2,vx:0,vz:0,grounded:false,bounceCooldown:0});m.update(1/60);assert.equal(t.life,HEX_LIFE[kind]);if(kind==='spring')assert.ok(b.vy>8);}
+ const outer=m.tiles.find(t=>t.layer===0&&t.q===8),center=m.tiles.find(t=>t.layer===0&&t.q===0&&t.r===0);assert.ok(hexDeadline(outer)<hexDeadline(center));
 });

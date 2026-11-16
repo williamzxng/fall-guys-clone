@@ -57,13 +57,53 @@ export function buildScenery(c,round){
   for(let i=0;i<3;i++){const target=firstZ+courseLength*(.2+i*.29),segment=PROFILE.reduce((best,p)=>Math.abs((p[0]+p[1])/2-target)<Math.abs((best[0]+best[1])/2-target)?p:best,PROFILE[0]),z=(segment[0]+segment[1])/2,y=trackHeight(z),x=-segment[4]/2-4.4;banner(x,y+3.6,z,signs[i],['#d05b9d','#4b9dba','#9670ce'][i]);beam([x,y-.4,z],[x,y+2.8,z],.18,'#fff2d6');sphere('#ffce66',x,y-.3,z,.7,.25,.7);}
   for(let i=0;i<6;i++){const z=firstZ+courseLength*(i+.5)/6;balloon((i%2?1:-1)*43,trackHeight(z)+17+(i%3)*3,z,['#f986bd','#ffc558','#8c83e8','#6edaca'][i%4],.85);}
  }else{
-  // Freestanding lollipop / honey lanterns sit outside the playable rim.
-  for(let i=0;i<6;i++){const a=i*Math.PI/3,r=round===1?23:27,x=Math.sin(a)*r,z=Math.cos(a)*r;
-    cylinder('#fff2cf',x,-.5,z,.18,6);const head=sphere(round===1?(i%2?'#f985bc':'#7ad6c8'):'#ffcc68',x,2.7,z,1.3,1.3,.45);head.rotation.y=a;
-    const swirl=mesh(geometries.ring,'#fff3e4',x,2.7,z,1,1,.3);swirl.rotation.y=a;
+  // Distinct toy sets frame each arena while keeping every decorative object
+  // outside the playable rim and its falling paths.
+  function candyWheel(x,y,z,angle){
+   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=angle;world.add(g);
+   cylinder('#fff1d4',0,-1.4,0,.26,5,g);const wheel=new THREE.Group();g.add(wheel);
+   for(let k=0;k<6;k++){const a=k*Math.PI/3,p=sphere(k%2?'#ffbbd6':'#79dfd1',Math.sin(a)*.94,Math.cos(a)*.94,0,.68,1.2,.31,wheel);p.rotation.z=-a;}
+   sphere('#ffe99e',0,0,.3,.48,.48,.25,wheel);animated.push({kind:'candyWheel',mesh:wheel,phase:angle});
   }
-  for(let i=0;i<7;i++){const a=i*Math.PI*2/7;balloon(Math.sin(a)*38,11+i%3*4,Math.cos(a)*38,['#f789b6','#ffd26e','#8f84e8'][i%3],1);}
-
+  function cloudPlinth(x,y,z,scale=1){
+   for(const [dx,dz,r] of [[-1.9,0,1.8],[0,0,2.6],[1.9,0,1.8],[-.8,1.2,1.6],[1.1,1.2,1.6]])puff('#fff5e9',x+dx*scale,y,z+dz*scale,r*scale,.7*scale,r*scale);
+   puff(round===1?'#cdb8ee':'#f6ce85',x,y-.85*scale,z,2.6*scale,1.3*scale,2.1*scale);
+  }
+  if(round===1){
+   // A candy fairground: striped pavilions and spinning sweet-shop pinwheels.
+   const roofPoints=[[0,0],[3.3,0],[3.55,.2],[3.3,.5],[2.6,.85],[1.9,1.4],[1.05,2.25],[.4,2.75],[0,2.82]].map(p=>new THREE.Vector2(...p));
+   const roofGeometry=new THREE.LatheGeometry(roofPoints,40);
+   for(let i=0;i<4;i++){
+    const a=i*Math.PI/2+.45,x=Math.sin(a)*36,z=Math.cos(a)*36,y=-.4+(i%2)*2,g=new THREE.Group();g.position.set(x,y,z);world.add(g);cloudPlinth(x,y-1.5,z,1.5);
+    cylinder('#b99ae2',0,-.4,0,3.8,.8,g);cylinder('#ffe7af',0,.08,0,3.65,.25,g);
+    for(let k=0;k<6;k++){const t=k*Math.PI/3;cylinder('#fff5dc',Math.sin(t)*2.9,2,Math.cos(t)*2.9,.15,3.9,g);sphere(k%2?'#ffa4cd':'#97e1d5',Math.sin(t)*3.1,4,Math.cos(t)*3.1,.7,.55,.7,g);}
+    mesh(roofGeometry,i%2?'#9bded5':'#ffadd0',0,4.1,0,1,1,1,g);sphere('#ffe797',0,7,0,.35,.5,.35,g);
+    const carousel=new THREE.Group();carousel.position.y=.42;g.add(carousel);
+    for(let k=0;k<4;k++){const t=k*Math.PI/2,seat=new THREE.Group();seat.position.set(Math.sin(t)*1.8,0,Math.cos(t)*1.8);seat.rotation.y=t;carousel.add(seat);box(['#ffdf80','#b7a1e6','#ff9bbd','#92e0cd'][k],0,.35,0,1.15,.65,.95,seat);sphere('#fff3d6',0,.84,.15,.36,.5,.35,seat);}
+    animated.push({kind:'carousel',mesh:carousel,phase:i});
+   }
+   for(let i=0;i<6;i++){const a=i*Math.PI/3;candyWheel(Math.sin(a)*25,3.1,Math.cos(a)*25,a);}
+  }else{
+   // Honeycomb Heights floats through a warm cloud garden. Its distant bees
+   // are plush spectator balloons, never obstacles in a contestant's path.
+   function beeBalloon(x,y,z,phase){
+    const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=-phase;world.add(g);
+    sphere('#ffd36d',0,0,0,1.28,.98,1.8,g);
+    for(const zz of [-.65,.1,.8]){const section=Math.sqrt(1-zz*zz/(1.8*1.8));mesh(geometries.ring,'#9e6980',0,0,zz,1.28*section*.93,.98*section*.93,.8,g);}
+    for(const side of [-1,1]){const wing=sphere('#fff8e8',side*1.14,.8,-.2,.85,.2,1.05,g);wing.rotation.z=side*.35;partEyes(side);}
+    function partEyes(side){sphere('#69516d',side*.38,.22,1.68,.12,.16,.08,g);sphere('#fff7e8',side*.38-.035,.28,1.735,.035,.04,.02,g);beam([side*.38,.78,1],[side*.55,1.35,1.1],.07,'#a16c83',g);sphere('#ffc6df',side*.55,1.35,1.1,.15,.15,.15,g);}
+    animated.push({kind:'bee',mesh:g,y,phase});
+   }
+   const hiveGeometry=new THREE.LatheGeometry([[0,0],[1.6,0],[1.9,.3],[1.9,.7],[1.7,1.1],[1.55,1.6],[1.3,2.15],[.95,2.6],[.5,2.9],[0,3]].map(p=>new THREE.Vector2(...p)),40);
+   for(let i=0;i<6;i++){
+    const a=i*Math.PI/3+.25,r=34,x=Math.sin(a)*r,z=Math.cos(a)*r,y=3+(i%3)*3;cloudPlinth(x,y,z,1.55);
+    const hive=mesh(hiveGeometry,'#ffcd75',x,y+.4,z,1,1,1);for(const [yy,rr] of [[.8,1.84],[1.45,1.62],[2.05,1.31]]){const band=mesh(geometries.ring,'#ffe4a1',x,y+yy,z,rr,rr,rr);band.rotation.x=Math.PI/2;}
+    const entry=sphere('#bb7b7d',x,y+.85,z+1.83,.36,.43,.08);
+    for(let k=0;k<3;k++){const angle=a+k*2.1;const fx=x+Math.sin(angle)*2.8,fz=z+Math.cos(angle)*2.8;puff('#a8dfc0',fx,y+.65,fz,.8,.3,.65);for(let j=0;j<5;j++){const t=j*Math.PI*2/5;puff('#ffc7dd',fx+Math.sin(t)*.33,y+1.2+Math.cos(t)*.33,fz,.25,.25,.15);}puff('#ffd574',fx,y+1.2,fz+.12,.2,.2,.16);}
+    if(i%2===0)beeBalloon(x*1.3,y+9,z*1.3,a);
+   }
+  }
+  for(let i=0;i<4;i++){const a=i*Math.PI/2+.8;balloon(Math.sin(a)*48,15+i%2*6,Math.cos(a)*48,round===1?['#f789b6','#8ce0d1'][i%2]:['#ffd26e','#bba5e8'][i%2],.8);}
  }
  // Little spectator terraces sit beyond the rails. Their audience is instanced,
  // so the lively carnival dressing costs only a handful of draw calls.
@@ -121,13 +161,13 @@ export function buildScenery(c,round){
  }
  function windmill(x,y,z,size=1){const g=new THREE.Group();g.position.set(x,y,z);g.scale.setScalar(size);world.add(g);cylinder('#f8e8c7',0,2,0,.38,4,g);const wheel=new THREE.Group();wheel.position.set(0,4,0);g.add(wheel);for(let i=0;i<5;i++){const a=i*Math.PI*2/5,petal=sphere(['#ff92bf','#ffe38a','#97dfd2','#bfa4ec','#ffb88e'][i],Math.sin(a)*1.25,Math.cos(a)*1.25,0,.64,1.2,.22,wheel);petal.rotation.z=-a;}sphere('#fff4dc',0,0,.26,.43,.43,.3,wheel);animated.push({kind:'windmill',mesh:wheel});}
  function candyArch(x,y,z,size=1){const points=Array.from({length:25},(_,i)=>{const a=i*Math.PI/24;return new THREE.Vector3(Math.cos(a)*3.4,Math.sin(a)*4,0);}),g=new THREE.Group();g.position.set(x,y,z);g.scale.setScalar(size);world.add(g);mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),40,.48,12,false),'#ffc3d9',0,0,0,1,1,1,g);for(let i=0;i<9;i++){const a=i*Math.PI/8;sphere('#fff2d7',Math.cos(a)*3.4,Math.sin(a)*4,0,.49,.49,.49,g);}}
- const islandCount=round===0?12:8;
+ const islandCount=round===0?12:6;
  for(let i=0;i<islandCount;i++){
    const side=i%2?1:-1,angle=i*Math.PI*2/islandCount,cx=round===0?side*(45+i%3*7):Math.sin(angle)*53,z=round===0?firstZ-20+Math.floor(i/2)*(courseLength+35)/5:Math.cos(angle)*53;
    const height=16+i%3,rx=25,rz=round===0?27:25,ground=(x,zz)=>-12+height*Math.sqrt(Math.max(0,1-(x-cx)**2/(rx*rx)-(zz-z)**2/(rz*rz)));
-   puff(i%3?'#b7e879':'#c9ee93',cx,-12,z,rx,height,rz);
+   puff(round===2?(i%2?'#e4c5e9':'#d9e9b5'):(i%3?'#b7e879':'#c9ee93'),cx,-12,z,rx,height,rz);
    puff('#daefa5',cx+side*10,-13,z+6,21,height*.85,22);
-   mountain(round===0?side*(87+i%3*10):Math.sin(angle)*95,round===0?z+16:Math.cos(angle)*95,39+i%3*7,27+i%3*3,['#eeb1d0','#bca9e8','#f2b4c1'][i%3]);
+   mountain(round===0?side*(87+i%3*10):Math.sin(angle)*95,round===0?z+16:Math.cos(angle)*95,39+i%3*7,27+i%3*3,(round===2?['#f3cf9b','#cab7e9','#f1bdcf']:['#eeb1d0','#bca9e8','#f2b4c1'])[i%3]);
    const tx=cx-side*8,tx2=cx+side*5;tree(tx,ground(tx,z),z,1.35,i%3?'#a6dc73':'#9adcc1');tree(tx2,ground(tx2,z+10),z+10,1.65,i%2?'#b3df83':'#f3b5d4');
    if(i%4===0){const wx=cx-side*5;windmill(wx,ground(wx,z+11),z+11,1.1);}else if(i%4===2){const ax=cx+side*9;candyArch(ax,ground(ax,z-8),z-8,1.05);}
    // Flowers, glossy jelly pebbles, and tiny leaves are instanced by color.
@@ -147,7 +187,7 @@ export function buildScenery(c,round){
   const instances=new THREE.InstancedMesh(geometries.sphere,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
   puffs.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});instances.instanceMatrix.needsUpdate=true;instances.computeBoundingSphere();world.add(instances);
  }
- return {update(time){for(const a of animated){if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.rotation.x=Math.sin(time*1.9+a.phase)*.16;a.mesh.rotation.y=Math.PI/2+Math.sin(time*1.3+a.phase)*.08;}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
+ return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.rotation.x=Math.sin(time*1.9+a.phase)*.16;a.mesh.rotation.y=Math.PI/2+Math.sin(time*1.3+a.phase)*.08;}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
      const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.mesh.rotation.z=0;
    }}}};
 }
