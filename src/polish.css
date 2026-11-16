@@ -59,3 +59,7 @@
 #countdown{-webkit-text-stroke:0;font-weight:900;text-shadow:0 4px 0 #78416d,0 7px 0 #ed4b9b;font-size:90px}
 
 @media(max-width:760px){.victory #dialog .primary-button{padding:12px;gap:8px;white-space:nowrap}.victory #dialog .primary-button>span{font-size:20px}}
+
+#grabHint{position:absolute;bottom:24px;left:24px;background:#fff8e4ed;color:#654a86;padding:10px 15px;border-radius:16px;border:2px solid white;box-shadow:0 3px 0 #4d47742b;font-size:11px;font-weight:800;pointer-events:none}
+
+#musicStatus{display:block;color:#7b8c9e;font-size:10px;margin-top:4px}

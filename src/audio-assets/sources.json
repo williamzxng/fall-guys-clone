@@ -1,0 +1,78 @@
+[
+  {
+    "name": "marimba-c4",
+    "path": "Percussion/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav"
+  },
+  {
+    "name": "marimba-g4",
+    "path": "Percussion/Marimba/Marimba_hit_Outrigger_G4_loud_01.wav"
+  },
+  {
+    "name": "marimba-c6",
+    "path": "Percussion/Marimba/Marimba_hit_Outrigger_C6_loud_01.wav"
+  },
+  {
+    "name": "trumpet-c3",
+    "path": "Brass/Trumpet/stac/Sum_SHTrumpet_stac_C3_v2_rr1.wav"
+  },
+  {
+    "name": "trumpet-g3",
+    "path": "Brass/Trumpet/stac/Sum_SHTrumpet_stac_G3_v2_rr1.wav"
+  },
+  {
+    "name": "trumpet-d4",
+    "path": "Brass/Trumpet/stac/Sum_SHTrumpet_stac_D4_v2_rr1.wav"
+  },
+  {
+    "name": "bass-c1",
+    "path": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr1.wav"
+  },
+  {
+    "name": "bass-cs2",
+    "path": "Strings/Solo Contrabass/Pizz/BKCtbss_Pizz_C%232_v1_rr1.wav"
+  },
+  {
+    "name": "strings-c4",
+    "path": "Strings/Violin Section/Pizz/VlnEns_Pizz_C4_v2_rr1.wav"
+  },
+  {
+    "name": "harp-c5",
+    "path": "Strings/Harp/KSHarp_C5_mf.wav"
+  },
+  {
+    "name": "kick",
+    "path": "VSCO%201%20Percussion/drums/bass/bdrum_muted_mp_1.wav"
+  },
+  {
+    "name": "snare",
+    "path": "VSCO%201%20Percussion/drums/snare/OldSnare/snare_mf2.wav"
+  },
+  {
+    "name": "rim",
+    "path": "VSCO%201%20Percussion/drums/snare/OldSnare/snare_rim.wav"
+  },
+  {
+    "name": "shaker",
+    "path": "VSCO%201%20Percussion/varWood/Camo%27s%20Shaker/shake2.wav"
+  },
+  {
+    "name": "bongo",
+    "path": "VSCO%201%20Percussion/drums/other/Bongos/HighBongo1.wav"
+  },
+  {
+    "path": "Percussion/Marimba/Marimba_hit_Outrigger_F3_loud_01.wav",
+    "name": "marimba-f3"
+  },
+  {
+    "path": "Strings/Harp/KSHarp_D4_mf.wav",
+    "name": "harp-d4"
+  },
+  {
+    "name": "strings-a2",
+    "path": "Strings/Violin Section/Pizz/VlnEns_Pizz_A2_v2_rr1.wav"
+  },
+  {
+    "name": "strings-a3",
+    "path": "Strings/Violin Section/Pizz/VlnEns_Pizz_A3_v2_rr1.wav"
+  }
+]

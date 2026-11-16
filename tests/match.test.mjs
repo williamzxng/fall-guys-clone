@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,ROUND_INFO,RACE_FINISH,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,spinSectorState } from '../src/simulation.mjs';
+import { Match,ROUND_INFO,RACE_FINISH,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,LAUNCHERS,spinSectorState } from '../src/simulation.mjs';
+import {grabBlock,updateBlocks,BLOCK_HEIGHT,DOOR_ROWS,collideRaceToys} from '../src/race-toys.mjs';
 import {collapsePose,tumblePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
@@ -29,7 +30,7 @@ test('an idle player can be eliminated and the show still continues',()=>{
 test('jump and dive have physics, cooldowns, and checkpoint recovery',()=>{
   const m=new Match({seed:9});m.phase='playing';const p=m.player;p.x=9;p.z=5;
   m.update(1/60,{jump:true});assert.ok(p.vy>0);assert.equal(p.grounded,false);
-  m.update(1/60,{dive:true,z:1});assert.ok(p.vz>8);assert.ok(p.cooldown>1);
+  m.update(1/60,{dive:true,z:1});assert.ok(p.vz>8);assert.ok(p.cooldown>=.9);
   const cooldown=p.cooldown;m.update(1/60,{dive:true,z:1});assert.ok(p.cooldown<cooldown);
   p.y=-10;p.checkpoint=40;m.update(1/60);assert.equal(p.z,40);assert.equal(p.falls,1);
 });
@@ -48,11 +49,11 @@ test('jumping clears a race gap with shared gravity and speed',()=>{
 test('a grounded bean climbs and descends ramps without sinking or jumping',()=>{
  const m=new Match({seed:10});m.survivors=[0];m.phase='playing';const b=m.player;b.x=7;b.z=9;b.y=trackHeight(9);
  for(let i=0;i<90;i++)m.update(1/60,{z:1});assert.ok(b.y>2);assert.ok(Math.abs(b.y-trackHeight(b.z))<.001);assert.equal(b.grounded,true);
- b.x=-7;b.z=94;b.y=trackHeight(94);b.vx=b.vy=0;b.stun=0;
- for(let i=0;i<45;i++)m.update(1/60,{z:1});assert.ok(b.y<trackHeight(94));assert.ok(Math.abs(b.y-trackHeight(b.z))<.001);
+ b.x=-11;b.z=61;b.y=trackHeight(61);b.vx=b.vy=b.vz=0;b.stun=0;
+ for(let i=0;i<45;i++)m.update(1/60,{z:-1});assert.ok(b.y<trackHeight(61));assert.ok(Math.abs(b.y-trackHeight(b.z))<.001);
 });
 test('launch pads and elevated checkpoints preserve vertical position',()=>{
- const m=new Match({seed:11});m.phase='playing';const b=m.player;b.x=6;b.z=123;b.y=trackHeight(123);m.update(1/60);assert.ok(b.vy>=15);assert.equal(b.grounded,false);
+ const m=new Match({seed:11});m.phase='playing';const b=m.player;b.x=LAUNCHERS[0].x;b.z=LAUNCHERS[0].z;b.y=trackHeight(b.z);m.update(1/60);assert.ok(b.vy>=15);assert.equal(b.grounded,false);
  b.y=-12;b.checkpoint=79;m.update(1/60);assert.equal(b.y,trackHeight(79)+2);
 });
 test('camera orbit supports full rotations and camera-relative directions',()=>{
@@ -130,13 +131,56 @@ test('finalists launch from individual pads above untouched upper honeycombs',()
 });
 test('hit and dive reactions roll fully, recover upright, and release movement',()=>{
  const m=new Match({seed:44});m.survivors=[0];m.phase='playing';const b=m.player;b.x=9;b.z=2;
- m.knock(b,0,1);assert.equal(b.reactionKind,'hit');assert.ok(b.reaction>1);assert.ok(b.vz>0);
+ m.knock(b,0,1);assert.equal(b.reactionKind,'hit');assert.ok(b.reaction>.5&&b.reaction<.85);assert.ok(b.vz>0);
  const halfway=tumblePose(.6,1.2,'hit',1),ending=tumblePose(.00001,1.2,'hit',1);assert.ok(Math.abs(halfway.pitch)>Math.PI);assert.ok(Math.abs(Math.sin(ending.pitch))<.001);assert.equal(tumblePose(0,1.2).flail,0);
  for(let i=0;i<100;i++)m.update(1/60,{z:1});assert.equal(b.reaction,0);assert.equal(b.stun,0);assert.ok(b.vz>6);
- m.dive(b,0,1);assert.equal(b.reactionKind,'dive');assert.ok(b.reaction>1);
+ m.dive(b,0,1);assert.equal(b.reactionKind,'dive');assert.ok(b.reaction>.5&&b.reaction<.85);
 });
 test('the summit drops onto a lower landing deck without checkpoint teleportation',()=>{
- assert.ok(RACE_FINISH>270);assert.equal(trackHeight(211),23);assert.equal(trackHeight(224),10);
- const m=new Match({seed:5});m.survivors=[0];m.phase='playing';const b=m.player;b.x=-11;b.z=216.6;b.y=23;b.vz=6.7;m.update(1/60,{z:1,jump:true});
- for(let i=0;i<135;i++)m.update(1/60,{z:1});assert.ok(b.z>222);assert.equal(b.falls,0);assert.equal(b.y,10);assert.equal(b.grounded,true);assert.equal(b.checkpoint,224);
+ assert.ok(RACE_FINISH>=205&&RACE_FINISH<=215);assert.equal(trackHeight(171),20);assert.equal(trackHeight(186),7);
+ const m=new Match({seed:5});m.survivors=[0];m.phase='playing';const b=m.player;b.x=-11;b.z=178.6;b.y=20;b.vz=6.7;m.update(1/60,{z:1,jump:true});
+ for(let i=0;i<135;i++)m.update(1/60,{z:1});assert.ok(b.z>184);assert.equal(b.falls,0);assert.equal(b.y,7);assert.equal(b.grounded,true);assert.equal(b.checkpoint,186);
+});
+
+
+test('dives cannot tunnel into rising ramps at their start, middle, or joints',()=>{
+ for(const dt of [1/30,1/60,1/120])for(const ramp of PROFILE.filter(p=>p[3]>p[2]))for(const offset of [-.04,.15,(ramp[1]-ramp[0])*.5]){
+  const m=new Match({seed:6});m.survivors=[0];m.phase='playing';const b=m.player;b.x=11;b.z=ramp[0]+offset;b.y=trackHeight(b.z);b.vx=b.vy=0;m.dive(b,0,1);
+  for(let i=0;i<Math.ceil(.9/dt);i++){m.update(dt,{z:1});const floor=m.groundAt(b.x,b.z);if(floor)assert.ok(b.y>=floor.y-.001,`dive sank on ramp ${ramp[0]} at dt ${dt}: ${b.y} < ${floor.y}`);}
+  assert.equal(b.falls,0);
+ }
+});
+
+test('bean contacts exchange momentum symmetrically and recover quickly',()=>{
+ const m=new Match({seed:8});m.survivors=[0,1];const [a,b]=m.participants;Object.assign(a,{x:-.3,z:0,y:0,vx:6,vz:0});Object.assign(b,{x:.3,z:0,y:0,vx:-6,vz:0});
+ m.resolveBeanContacts([a,b]);assert.ok(a.vx<6&&b.vx> -6);assert.ok(Math.abs(a.vx+b.vx)<1e-8);assert.ok(a.stun<=.18&&b.stun<=.18);assert.ok(a.reaction<=.65&&b.reaction<=.65);assert.ok(a.vy>0&&b.vy>0);assert.ok(Math.abs(a.x-b.x)>BEAN_RADIUS*2-.01);
+ const reaction=a.reaction;m.resolveBeanContacts([a,b]);assert.equal(a.reaction,reaction,'resting contacts do not restart tumbles');
+ m.survivors=[0];m.phase='playing';a.x=10;a.z=2;for(let i=0;i<45;i++)m.update(1/60,{z:1});assert.equal(a.stun,0);assert.equal(a.reaction,0);assert.ok(a.vz>4,'steering returns before the visual reaction ends');
+});
+
+test('door rows always provide breakable routes and solid doors stay solid',()=>{
+ const m=new Match({seed:12});m.survivors=[0];m.phase='playing';const b=m.player;
+ for(const z of DOOR_ROWS)assert.equal(m.doors.filter(d=>d.z===z&&d.breakable).length,2);
+ for(const breakable of [false,true]){const d=m.doors.find(d=>d.breakable===breakable);Object.assign(b,{x:d.x,z:d.z-.2,y:d.y,vz:7,vx:0});collideRaceToys(m,b,{x:d.x,z:d.z-1,y:d.y},BEAN_RADIUS);assert.equal(d.revealed,true);assert.equal(d.broken,breakable);if(!breakable)assert.ok(b.z<=d.z-.6);}
+});
+
+test('grabbed foam blocks follow, release, and settle on another block',()=>{
+ const m=new Match({seed:20});m.survivors=[0];m.phase='playing';const b=m.player,p=m.blocks[4];Object.assign(b,{x:p.x,z:p.z-1.8,y:8,angle:0});
+ assert.equal(grabBlock(m,b,true),true);assert.equal(b.carryId,p.id);assert.equal(p.heldBy,0);
+ Object.assign(b,{x:-4,z:90.45,y:8,angle:0,vx:0,vz:0});grabBlock(m,b,false);assert.equal(b.carryId,null);assert.equal(p.heldBy,null);assert.equal(p.x,-4);assert.equal(p.z,92);
+ for(let i=0;i<90;i++)updateBlocks(m,1/60);assert.ok(Math.abs(p.y-(8+BLOCK_HEIGHT))<.001);assert.equal(m.floorAt(-4,92,20).y,8+BLOCK_HEIGHT*2);
+ // A jumper can land on the stack instead of passing through its top.
+ Object.assign(b,{x:-4,z:92,y:10.6,vy:-5,vx:0,vz:0,grounded:false});m.update(1/30);assert.equal(b.y,10.5);assert.equal(b.grounded,true);
+});
+
+
+test('builders use the same carry and stacking rules as the player',()=>{
+ const m=new Match({seed:40});m.start();let stacks=0;
+ for(let i=0;i<60*45&&m.phase!=='results';i++){m.update(1/60);stacks+=m.events.filter(e=>e.type==='blockDrop'&&e.stacked).length;m.events=[];}
+ assert.ok(stacks>=1,'bots physically carry and stack foam blocks');assert.equal(m.qualified.length,30);
+});
+
+test('a released block cannot remain embedded inside the climbing platform',()=>{
+ const m=new Match({seed:18}),p=m.blocks[4];Object.assign(p,{x:0,z:96,y:8.5,vx:0,vy:0,vz:0});updateBlocks(m,1/60);
+ assert.ok(p.z<=94-1.1||p.z>=105+1.1||Math.abs(p.x)>=8+1.1);
 });

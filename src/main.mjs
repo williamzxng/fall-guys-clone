@@ -2,13 +2,15 @@ import * as THREE from './vendor/three.module.js';
 import { SPIN, spinAngle, spinSectorState, BEAN_SCALE, BEAN_HEIGHT, Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TRACKS, PROFILE, RACE_FINISH, trackHeight, SWEEPERS, BUMPERS } from './simulation.mjs';
 import {softBox,softCylinder,softExtrude,honeyGeometry} from './soft-shapes.mjs';
 import {collapsePose,smoothstep,tumblePose} from './motion.mjs';
+import {foamMaterial} from './foam.mjs';
+import {buildRaceProps} from './race-props.mjs';
 import {createSunshine} from './sunshine.mjs';
 
 import {createBean,disposeBean,animateBeanExtra,configureCharacterTextures} from './characters.mjs';
 import {PartyAudio} from './audio.mjs';
 import {buildScenery,skyTexture} from './scenery.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from './controls.mjs';
-const audio=new PartyAudio();let scenery=null,sunLight=null,cameraDistance=11.2,customizing=false,mouseGrab=false,lastFootstep=0,captureFailed=false;
+const audio=new PartyAudio();let scenery=null,sunLight=null,cameraDistance=11.2,customizing=false,mouseGrab=false,lastFootstep=0,captureFailed=false,orbitPrimed=false;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -22,6 +24,7 @@ if(!/^#[0-9a-f]{6}$/i.test(appearance.accent))appearance.accent=PRESETS[0].accen
 if(!PATTERNS.includes(appearance.pattern))appearance.pattern='solid';
 let preferences={sound:true,voices:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,...load('bean-bash-settings-v2',{})};
 let renderer,post,scene,camera,world,beanGroup,decor,hero,match=null,menuOpen=false,inLobby=true,victory=false;
+let raceProps=null;
 let modelMap=new Map(),tileMeshes=[],spinSectors=[],sweeperMeshes=[],softProps=[],shuttle=null;
 let lastTime=0,accumulator=0,globalTime=0,cameraYaw=0,cameraPitch=0.48,dragging=false,lastPointer={x:0,y:0};
 let spectatorId=0,lastCount=-1,toastUntil=0,resultShown=false,audioContext,musicTimer,lastDialogFocus;
@@ -30,7 +33,7 @@ const keys=new Set();let jumpQueued=false,diveQueued=false,autoRun=false;
 const matCache=new Map(),lookCache=new Map();
 const geometries={sphere:new THREE.SphereGeometry(1,28,20),body:new THREE.CapsuleGeometry(.58,.65,8,20),cylinder:new THREE.CylinderGeometry(1,1,1,32),hex:honeyGeometry(),ring:new THREE.TorusGeometry(1,.1,12,48),circle:new THREE.CircleGeometry(1,32)};
 const mats={};
-function material(color,roughness=.82){const key=color+':'+roughness;if(!matCache.has(key))matCache.set(key,new THREE.MeshStandardMaterial({color,roughness,metalness:0}));return matCache.get(key);}
+function material(color,roughness=.72){return foamMaterial(color,roughness);}
 function mesh(geometry,color,x,y,z,sx=1,sy=1,sz=1,parent=world){const m=new THREE.Mesh(geometry,typeof color==='string'||typeof color==='number'?material(color):color);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.receiveShadow=true;parent.add(m);return m;}
 function box(color,x,y,z,sx,sy,sz,parent=world){return mesh(softBox(sx,sy,sz),color,x,y,z,1,1,1,parent);}
 function sphere(color,x,y,z,sx,sy,sz,parent=world){return mesh(geometries.sphere,color,x,y,z,sx,sy,sz,parent);}
@@ -54,7 +57,8 @@ function poseBean(model,b,time,dt=1/60){
  d.arms.forEach((a,i)=>{const wave=Math.sin(phase+i*Math.PI);a.rotation.x=smooth(a.rotation.x,b.dive>0?-1.35:b.grounded?wave*.65*d.run:-.45);a.rotation.z=smooth(a.rotation.z,(i===0?-1:1)*(b.grabbed>0?1.2:b.stun>0?1.05:b.grounded?.2:.7));});
  d.legs.forEach((leg,i)=>leg.rotation.x=smooth(leg.rotation.x,b.dive>0?-.35:b.grounded?Math.sin(phase+i*Math.PI+Math.PI)*.7*d.run:-.25));
  if(reaction.flail>0){d.arms.forEach((a,i)=>{a.rotation.x=smooth(a.rotation.x,Math.sin(time*15+i*2)*.8*reaction.flail);a.rotation.z=smooth(a.rotation.z,(i?1:-1)*(1+Math.sin(time*11+i)*.25)*reaction.flail);});d.legs.forEach((leg,i)=>leg.rotation.x=smooth(leg.rotation.x,Math.sin(time*13+i*Math.PI)*.8*reaction.flail));}
- const stretch=clamp(1+d.spring+(b.grounded?0:.06)-anticipation*.12,.82,1.13);d.pivot.scale.lerp(new THREE.Vector3(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch)),blend);
+ const stretch=clamp(1+d.spring-(b.bump||0)*.35+(b.grounded?0:.06)-anticipation*.12,.82,1.13);d.pivot.scale.lerp(new THREE.Vector3(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch)),blend);
+ if(b.carryId!==null&&b.carryId!==undefined)d.arms.forEach((a,i)=>{a.rotation.x=smooth(a.rotation.x,-1.1);a.rotation.z=smooth(a.rotation.z,(i?1:-1)*.45);});
  d.shadow.visible=b.grounded;d.shadow.position.y=(b.y-model.position.y)/BEAN_SCALE+.025;
 }
 function makeText(text,color='#253b3b',bg=null,w=512,h=128){
@@ -67,7 +71,7 @@ function addCloud(x,y,z,scale=1){const g=new THREE.Group();world.add(g);g.positi
 function clearWorld(){
   if(world){const owned=new Set();world.traverse(o=>{if(o.userData.ownedMaterial&&!owned.has(o.material)){owned.add(o.material);o.material.map?.dispose();o.material.dispose();}});}
   if(world){const disposed=new Set();for(const child of world.children){if(child===beanGroup){child.traverse(o=>{if(o.userData.shadow)disposeBean(o);});continue;}child.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared&&!Object.values(geometries).includes(o.geometry)&&!disposed.has(o.geometry)){o.geometry.dispose();disposed.add(o.geometry);}if(o.material?.map?.isCanvasTexture&&o.material.type==='MeshBasicMaterial'){o.material.map.dispose();o.material.dispose();}});}scene.remove(world);}
-  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;particles.length=0;confetti=[];
+  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;raceProps=null;particles.length=0;confetti=[];
 }
 function buildLobby(){
   if(sunLight){sunLight.position.set(12,22,10);sunLight.target.position.set(0,0,0);}
@@ -113,6 +117,7 @@ function buildCourse(){
     for(let z=RACE_FINISH-2;z<RACE_FINISH+1;z+=1.1)for(let x=-14.3;x<14.5;x+=1.1)box(((Math.round((z-RACE_FINISH+2)/1.1)+Math.round((x+14.3)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.045,z,1.08,.04,1.08);
     for(const s of SWEEPERS)addSweeper(s.x,s.z,s.length);
     for(const o of BUMPERS){const y=trackHeight(o.z),g=new THREE.Group();g.position.set(o.x,y,o.z);world.add(g);cylinder('#ffe9a0',0,.2,0,o.r+.17,.4,g);cylinder('#eb62a5',0,1.12,0,o.r,1.85,g);for(let k=0;k<3;k++){const band=mesh(geometries.ring,'#fff4dc',0,.5+k*.55,0,o.r,o.r,o.r,g);band.rotation.x=Math.PI/2;}sphere('#ffb9da',0,1.97,0,o.r,.22,o.r,g);const valve=cylinder('#ffe599',0,.83,-o.r,.12,.12,g);valve.rotation.x=Math.PI/2;softProps.push({mesh:g,x:o.x,z:o.z,r:o.r,value:0,velocity:0});}
+    raceProps=buildRaceProps({world,box,cylinder,sphere,mesh,material,makeText,geometries},match);
     shuttle=box('#ffdc71',0,7.8,74,4.6,.4,4.2);
     for(let i=0;i<14;i++){addCloud((i%2?1:-1)*(20+i%3*5),-4+i%3*2,i*15-10,1.5);}
     const slime=box('#64d8e8',0,-11,140,250,.4,450);
@@ -166,7 +171,7 @@ function sound(type,volume=1,id=0){audio.enabled=preferences.sound;audio.voices=
 function updateMusic(){audio.unlock();audio.music=preferences.music;audio.volume=Number(preferences.musicVolume);audio.enabled=preferences.sound;}
 function captureMouse(){
  if(inLobby||!match||menuOpen)return;
- captureFailed=false;const fallback=()=>{captureFailed=true;toast('Free look: move the mouse to an edge to keep turning.');};
+ captureFailed=false;orbitPrimed=false;lastPointer={x:innerWidth/2,y:innerHeight/2};const fallback=()=>{captureFailed=true;toast('Free look: move the mouse to an edge to keep turning.');};
  try{const result=renderer.domElement.requestPointerLock();result?.catch(fallback);}catch{fallback();}
 }
 function setCustomize(open){customizing=open;$('#creator').classList.toggle('hidden',!open);$('#lobby').classList.toggle('customizing',open);updateLobbyFraming();}
@@ -174,9 +179,9 @@ function setCustomize(open){customizing=open;$('#creator').classList.toggle('hid
 function showDialog(html){autoRun=false;document.exitPointerLock?.();mouseGrab=false;lastDialogFocus=document.activeElement;$('#dialog').innerHTML=html;const heading=$('#dialog').querySelector('h2');if(heading)heading.id='dialogTitle';$('#dialogBackdrop').classList.toggle('live-menu',menuOpen);$('#dialogBackdrop').classList.remove('hidden');$('#dialog').querySelector('button,input,select')?.focus();}
 function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialogBackdrop').classList.remove('finale','live-menu');$('#dialog').innerHTML='';keys.clear();jumpQueued=diveQueued=false;lastDialogFocus?.focus?.();}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');toastUntil=globalTime+3;}
-function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>WASD</kbd> Move</div><div><kbd>V</kbd> Auto-run on / off</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Game menu</div></div><p>Hold W to run where the camera points. A, S and D move relative to your view; your bean turns automatically. Mouse to look, scroll to zoom. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. V toggles auto-run; W or S cancels it. F recenters the view.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
-function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Bean voices</span><input type="checkbox" id="voicesSetting" ${preferences.voices?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
-function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'Climb the candy summit, leap onto the landing deck, and race for the finish.':match.round===1?'Faster beams. A shrinking dance floor. Flashing slices wobble, then drop for good. Keep moving and time your jumps!':'Hop off your starting pad. Keep moving across three crumbling floors. Last bean wins.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
+function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>WASD</kbd> Move</div><div><kbd>V</kbd> Auto-run on / off</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab / carry</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Game menu</div></div><p>Hold W to run where the camera points. A, S and D move relative to your view; your bean turns automatically. Mouse to look, scroll to zoom. Jump then dive for a longer leap. Hold Shift or right-click near a foam block to carry it; release to drop it. Drop onto another block to stack, then jump up your new staircase.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. V toggles auto-run; W or S cancels it. F recenters the view.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
+function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Bean voices</span><input type="checkbox" id="voicesSetting" ${preferences.voices?'checked':''}></label><label class="setting-row"><span>Music<small id="musicStatus"></small></span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
+function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'Bash through the real doors. Grab foam blocks to build a climb, then leap off the candy summit.':match.round===1?'Faster beams. A shrinking dance floor. Flashing slices wobble, then drop for good. Keep moving and time your jumps!':'Hop off your starting pad. Keep moving across three crumbling floors. Last bean wins.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
 
 function startMatch(){
   victory=false;document.body.classList.remove('victory');
@@ -225,6 +230,7 @@ function updateHUD(){
   if(!match||victory)return;$('.control-hints').classList.toggle('faded',match.time>9);const r=match.round;const count=r===0||match.phase==='results'?match.qualified.length:match.active.length;
   if(!match.player.alive||match.player.qualified||!match.survivors.includes(0))autoRun=false;
   $('#scoreValue').innerHTML=r===0?`${count} <span>/ ${ROUND_INFO[r].target}</span>`:`${count} <span>/ ${match.survivors.length}</span>`;
+  const carrying=match.player.carryId!==null,nearBlock=match.round===0&&match.blocks.some(p=>p.heldBy===null&&Math.hypot(p.x-match.player.x,p.z-match.player.z)<2.6&&Math.abs(p.y-match.player.y)<1.6);$('#grabHint').classList.toggle('hidden',!(match.phase==='playing'&&match.player.alive&&!match.player.qualified&&(carrying||nearBlock)));$('#grabHint').textContent=carrying?'Release to drop · Jump to stack':'Shift / right-click · Grab';
   $('#autoRun').classList.toggle('hidden',!autoRun);$('#raceProgress').classList.toggle('hidden',r!==0);$('#raceProgressFill').style.width=`${clamp(match.player.progress/RACE_FINISH,0,1)*100}%`;
   const seconds=Math.max(0,Math.ceil(ROUND_INFO[r].limit-match.time));$('#timer').textContent=`${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;
   const arenaState=$('#arenaState');arenaState.classList.toggle('hidden',r===0);if(r===2){const layer=clamp(Math.round((8-spectatorTarget().y)/4)+1,1,3);arenaState.textContent=`DECK ${layer} OF 3 · KEEP MOVING`;}else if(r===1)arenaState.textContent=match.time>9?'FLASHING SLICES WILL DROP':'THE SWEEPERS SPEED UP';
@@ -234,7 +240,7 @@ function updateHUD(){
   else if(match.phase==='playing'&&match.time<.7){$('#countdown').classList.remove('hidden');$('#countdown').textContent='GO!';}else $('#countdown').classList.add('hidden');
 }
 function updateCourse(dt){
-  const followed=spectatorTarget();scenery?.update(match.time);
+  const followed=spectatorTarget();scenery?.update(match.time);raceProps?.update(match.time,dt);
   for(const p of softProps){p.velocity+=(-90*p.value-10*p.velocity)*dt;p.value+=p.velocity*dt;const squash=clamp(p.value,-.1,.18);p.mesh.scale.set(1+squash*.4,p.bar?1:1-squash,1+squash*.4);}
   for(const b of match.participants){const m=modelMap.get(b.id);if(!m)continue;m.visible=b.alive&&!b.qualified;if(m.visible){poseBean(m,b,globalTime,dt);if(b.id!==0)m.userData.body.castShadow=preferences.quality==='high'&&Math.hypot(b.x-followed.x,b.z-followed.z)<18;}}
   if(match.round===0){sweeperMeshes.forEach((m,i)=>m.rotation.y=-match.time*SWEEPERS[i].speed);shuttle.position.x=Math.sin(match.time*1.4)*6;}
@@ -250,7 +256,7 @@ function updateCourse(dt){
   });for(const m of world.children)if(m.userData.finalStartPad){const p=m.userData.finalStartPad,age=match.time;m.visible=p.active||age<1;m.position.y=p.y-(p.active?0:age*age*7);m.rotation.z=p.active?0:age*.4;m.material.opacity=p.active?1:1-smoothstep(age);}
   const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
   const target=followed;
-  if(!menuOpen&&!document.pointerLockElement&&captureFailed)cameraYaw+=edgeOrbit(lastPointer.x,innerWidth)*dt;
+  if(!menuOpen&&!document.pointerLockElement&&captureFailed&&orbitPrimed)cameraYaw+=edgeOrbit(lastPointer.x,innerWidth)*dt;
   if(!menuOpen){if(keys.has('KeyQ'))cameraYaw-=dt*1.8;if(keys.has('KeyR'))cameraYaw+=dt*1.8;}
   const pos=orbitPosition(target,cameraYaw,cameraPitch,cameraDistance);
   const floor=match.floorAt(pos.x,pos.z,target.y+.2);if(floor)pos.y=Math.max(pos.y,floor.y+.8);
@@ -280,10 +286,15 @@ function getInput(){
   const result={...movement,cameraHeading:-viewYaw,jump:jumpQueued,dive:diveQueued,grab:mouseGrab||keys.has('ShiftLeft')||keys.has('ShiftRight')};jumpQueued=false;diveQueued=false;return result;
 }
 const particles=[];
-function spawnPuff(b){for(let i=0;i<5;i++){const a=i*Math.PI*2/5,m=sphere('#fff4d7',b.x,b.y+.1,b.z,.1,.1,.1);particles.push({m,vx:Math.sin(a)*2,vz:Math.cos(a)*2,life:.45});}}
-function updateParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.m.position.x+=p.vx*dt;p.m.position.z+=p.vz*dt;p.m.scale.setScalar(Math.max(0,p.life*.55));if(p.life<=0){p.m.removeFromParent();particles.splice(i,1);}}}
+function spawnPuff(b,type='dust'){
+ const impact=['bonk','bodyBump','doorBreak','bounce'].includes(type),count=type==='step'?2:impact?8:5;
+ for(let i=0;i<count;i++){const a=i*Math.PI*2/count+Math.random()*.4,life=.28+Math.random()*.22,m=sphere(impact?'#fff2a8':'#fff9e6',b.x,b.y+.1,b.z,.08,.08,.08);particles.push({m,vx:Math.sin(a)*(impact?3:1.6),vz:Math.cos(a)*(impact?3:1.6),vy:impact?1.6:.6,life,ttl:life,size:type==='step'?.07:.13});}
+ if(impact){const mat=new THREE.MeshBasicMaterial({color:type==='doorBreak'?'#ffed92':'#fff5e5',transparent:true,opacity:.8,depthWrite:false}),m=mesh(geometries.ring,mat,b.x,b.y+.08,b.z,.3,.3,.3);m.userData.ownedMaterial=true;m.rotation.x=Math.PI/2;particles.push({m,life:.38,ttl:.38,ring:true});}
+}
+function updateParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;const u=1-Math.max(0,p.life)/p.ttl;if(p.ring){p.m.scale.setScalar(.35+u*1.5);p.m.material.opacity=(1-u)*.75;}else{p.m.position.x+=p.vx*dt;p.m.position.z+=p.vz*dt;p.m.position.y+=p.vy*dt;p.vy-=dt*2;p.m.scale.setScalar(p.size*(1-u)*(1+u*2));}if(p.life<=0){p.m.removeFromParent();if(p.ring)p.m.material.dispose();particles.splice(i,1);}}}
 function frame(ms){
   requestAnimationFrame(frame);const dt=Math.min((ms-lastTime)/1000,.05)||.016;lastTime=ms;globalTime+=dt;
+  const musicStatus=$('#musicStatus');if(musicStatus)musicStatus.textContent=audio.sampleStatus==='ready'?'Recorded instrumental soundtrack':audio.sampleStatus==='loading'?'Loading instruments…':'Instrumental soundtrack';
   audio.suspended=false;audio.voices=preferences.voices;audio.enabled=preferences.sound;audio.duck=menuOpen?.42:1;audio.energy=inLobby?.4:match?.round===2?1.15:1;
   if(inLobby){
     animateBeanExtra(hero,globalTime);hero.rotation.y=Math.sin(globalTime*.45)*.3+.15;hero.position.y=-.11+Math.sin(globalTime*2)*.06;hero.userData.arms[1].rotation.z=.6+Math.sin(globalTime*2.2)*.15;hero.userData.pivot.rotation.z=Math.sin(globalTime*1.3)*.03;
@@ -294,11 +305,12 @@ function frame(ms){
       while(accumulator>=1/60){match.update(1/60,getInput());accumulator-=1/60;}
       const listener=spectatorTarget();
       for(const e of match.events){
-       const bean=match.beans[e.id];if(e.id===listener.id||e.type==='go'){sound(e.type,1,0);if(['land','jump','bounce','bonk'].includes(e.type))spawnPuff(listener);}else if(bean&&['bonk','jump','land','bounce','launch','chatter','dive','respawn'].includes(e.type)){const distance=Math.hypot(bean.x-listener.x,bean.y-listener.y,bean.z-listener.z);if(distance<12)sound(e.type,.5*(1-distance/12),e.id);}
+       const bean=match.beans[e.id];if(e.id===listener.id||e.type==='go'){sound(e.type,1,0);if(['land','jump','bounce','bonk','bodyBump','doorBreak'].includes(e.type))spawnPuff(listener,e.type);}else if(bean&&['bonk','jump','land','bounce','launch','chatter','dive','respawn','bodyBump','doorBreak','doorThud','blockGrab','blockDrop'].includes(e.type)){const distance=Math.hypot(bean.x-listener.x,bean.y-listener.y,bean.z-listener.z);if(distance<12)sound(e.type,.5*(1-distance/12),e.id);}
+       if(e.type==='blockLand'){const distance=Math.hypot(e.x-listener.x,e.z-listener.z);if(distance<14){sound('blockDrop',.35*(1-distance/14));spawnPuff(e,'land');}}
        if(bean&&e.type==='bonk')for(const p of softProps)if(Math.hypot(p.x-bean.x,p.z-bean.z)<p.r+1.2)p.velocity+=1.5;
        if(e.type==='checkpoint'&&e.id===0)toast('Checkpoint!');if(e.type==='qualified'&&e.id===0)toast(`Qualified · #${e.place}`);if(e.type==='eliminated'&&e.id===0)toast('Eliminated');if(e.type==='respawn'&&e.id===0)toast('Checkpoint');
       }match.events=[];
-      if(listener.step<lastFootstep)lastFootstep=0;if(listener.grounded&&listener.step-lastFootstep>.95){sound('step');lastFootstep=listener.step;}updateParticles(dt);updateCourse(dt);
+      if(listener.step<lastFootstep)lastFootstep=0;if(listener.grounded&&listener.step-lastFootstep>.95){sound('step');spawnPuff(listener,'step');lastFootstep=listener.step;}updateParticles(dt);updateCourse(dt);
     }
     if(match.phase==='results'&&!resultShown){updateCourse(dt);results();}
     if(victory)animateVictory(dt);
@@ -336,7 +348,7 @@ function bindEvents(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){keys.clear();if(match&&!menuOpen&&match.phase==='playing')pause();}});
   renderer.domElement.addEventListener('pointerdown',e=>{if(inLobby||menuOpen||!$('#dialogBackdrop').classList.contains('hidden'))return;if(e.button===0){diveQueued=true;if(!document.pointerLockElement&&!captureFailed)captureMouse();}if(e.button===2)mouseGrab=true;});
   document.addEventListener('pointerup',e=>{if(e.button===2)mouseGrab=false;});
-  document.addEventListener('mousemove',e=>{if(inLobby||menuOpen||!$('#dialogBackdrop').classList.contains('hidden')){lastPointer={x:e.clientX,y:e.clientY};return;}const dx=document.pointerLockElement?e.movementX:e.clientX-lastPointer.x,dy=document.pointerLockElement?e.movementY:e.clientY-lastPointer.y;lastPointer={x:e.clientX,y:e.clientY};const orbit=mouseOrbit(cameraYaw,cameraPitch,dx,dy,preferences.sensitivity);cameraYaw=orbit.yaw;cameraPitch=orbit.pitch;});
+  document.addEventListener('mousemove',e=>{if(inLobby||menuOpen||!$('#dialogBackdrop').classList.contains('hidden')){lastPointer={x:e.clientX,y:e.clientY};return;}if(!document.pointerLockElement&&!orbitPrimed){orbitPrimed=true;lastPointer={x:e.clientX,y:e.clientY};return;}const dx=document.pointerLockElement?e.movementX:e.clientX-lastPointer.x,dy=document.pointerLockElement?e.movementY:e.clientY-lastPointer.y;lastPointer={x:e.clientX,y:e.clientY};const orbit=mouseOrbit(cameraYaw,cameraPitch,dx,dy,preferences.sensitivity);cameraYaw=orbit.yaw;cameraPitch=orbit.pitch;});
   document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&match&&!menuOpen&&match.phase==='playing'&&$('#dialogBackdrop').classList.contains('hidden'))pause();});
   renderer.domElement.addEventListener('wheel',e=>{if(inLobby||menuOpen)return;e.preventDefault();cameraDistance=clamp(cameraDistance+e.deltaY*.01,8,22);},{passive:false});
   renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());

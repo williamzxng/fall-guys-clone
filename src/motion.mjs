@@ -4,6 +4,7 @@ export const smoothstep=v=>{const t=clamp01(v);return t*t*(3-2*t);};
 export function tumblePose(remaining,duration,kind='hit',sign=1){
  if(remaining<=0||duration<=0)return {pitch:0,roll:0,lift:0,flail:0};
  const u=clamp01(1-remaining/duration),rolling=clamp01(u/.72),recovery=clamp01((u-.72)/.28);
+ if(kind==='bump'){const settle=Math.sin(u*Math.PI);return {pitch:Math.sin(u*Math.PI*2)*.25*sign,roll:settle*.28*sign,lift:0,flail:settle*.45};}
  const turn=2*Math.PI*smoothstep(rolling),wobble=Math.sin(recovery*Math.PI*3)*(1-recovery)*.22;
  return {pitch:sign*turn+(rolling===1?wobble:0),roll:kind==='hit'?Math.sin(turn)*.48*sign+wobble:Math.sin(turn)*.13,lift:-(Math.sin(turn)**2)*.22,flail:1-smoothstep((u-.7)/.3)};
 }

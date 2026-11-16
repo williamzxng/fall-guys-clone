@@ -1,0 +1,135 @@
+[
+  {
+    "file": "bass-c1.wav",
+    "seconds": 1.534,
+    "bytes": 135352,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 26.82
+  },
+  {
+    "file": "bass-cs2.wav",
+    "seconds": 2.1,
+    "bytes": 185264,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 19.9231
+  },
+  {
+    "file": "bongo.wav",
+    "seconds": 0.65,
+    "bytes": 57374,
+    "sourceStartSeconds": 0.001,
+    "normalizationGain": 9.611
+  },
+  {
+    "file": "harp-c5.wav",
+    "seconds": 2.65,
+    "bytes": 233774,
+    "sourceStartSeconds": 0.0163,
+    "normalizationGain": 8.7684
+  },
+  {
+    "file": "harp-d4.wav",
+    "seconds": 2.65,
+    "bytes": 233774,
+    "sourceStartSeconds": 0.0148,
+    "normalizationGain": 11.8928
+  },
+  {
+    "file": "kick.wav",
+    "seconds": 0.7,
+    "bytes": 61782,
+    "sourceStartSeconds": 0.0685,
+    "normalizationGain": 4.1015
+  },
+  {
+    "file": "marimba-c4.wav",
+    "seconds": 2.65,
+    "bytes": 233774,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 13.3053
+  },
+  {
+    "file": "marimba-c6.wav",
+    "seconds": 1.784,
+    "bytes": 157410,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 12.4001
+  },
+  {
+    "file": "marimba-f3.wav",
+    "seconds": 2.65,
+    "bytes": 233774,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 11.9747
+  },
+  {
+    "file": "marimba-g4.wav",
+    "seconds": 2.65,
+    "bytes": 233774,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 12.5182
+  },
+  {
+    "file": "rim.wav",
+    "seconds": 0.25,
+    "bytes": 22112,
+    "sourceStartSeconds": 0.001,
+    "normalizationGain": 3.8127
+  },
+  {
+    "file": "shaker.wav",
+    "seconds": 0.189,
+    "bytes": 16756,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 5.0454
+  },
+  {
+    "file": "snare.wav",
+    "seconds": 0.206,
+    "bytes": 18214,
+    "sourceStartSeconds": 0.0044,
+    "normalizationGain": 9.9517
+  },
+  {
+    "file": "strings-c4.wav",
+    "seconds": 1.046,
+    "bytes": 92316,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 2.5876
+  },
+  {
+    "file": "trumpet-c3.wav",
+    "seconds": 1.14,
+    "bytes": 100632,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 15.6265
+  },
+  {
+    "file": "trumpet-d4.wav",
+    "seconds": 1.337,
+    "bytes": 118006,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 7.401
+  },
+  {
+    "file": "trumpet-g3.wav",
+    "seconds": 1.192,
+    "bytes": 105168,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 19.4084
+  },
+  {
+    "file": "strings-a2.wav",
+    "seconds": 1.062,
+    "bytes": 93698,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 8.1738
+  },
+  {
+    "file": "strings-a3.wav",
+    "seconds": 1.1,
+    "bytes": 97026,
+    "sourceStartSeconds": 0.0,
+    "normalizationGain": 2.9203
+  }
+]
