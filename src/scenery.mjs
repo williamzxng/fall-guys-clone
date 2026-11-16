@@ -18,7 +18,11 @@ export function buildScenery(c,round){
  function flag(x,y,z,color){beam([x,y,z],[x,y+3.5,z],.06,'#fff9e2');const f=box(color,x+.58,y+3,z,1.2,.7,.04);f.rotation.y=.25;}
  function balloon(x,y,z,color,scale=1){const g=new THREE.Group();world.add(g);g.position.set(x,y,z);g.scale.setScalar(scale);sphere(color,0,0,0,2.2,2.8,2.2,g);for(let i=0;i<6;i++){const a=i*Math.PI/3,points=Array.from({length:17},(_,j)=>{const p=j*Math.PI/16;return new THREE.Vector3(Math.sin(p)*Math.cos(a)*2.22,Math.cos(p)*2.82,Math.sin(p)*Math.sin(a)*2.22);});mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),24,.035,4,false),'#fff6df',0,0,0,1,1,1,g);}
    box('#fbc96f',0,-3.4,0,1.15,.65,1,g);for(const x of [-.45,.45])beam([x,-2.5,0],[x,-3.15,0],.04,'#d3ad78',g);animated.push({kind:'balloon',mesh:g,y});}
- function banner(x,y,z,text,color='#7556cb'){box(color,x,y,z,6.4,1.6,.25);const m=mesh(new THREE.PlaneGeometry(5.9,1.2),makeText(text,'#fff8e8'),x,y,z-.14);m.rotation.y=Math.PI;for(const side of [-1,1])sphere('#ffedbb',x+side*3.13,y,z,.18,.18,.18);}
+ function banner(x,y,z,text,color='#7556cb'){
+   const back=box('#fff0d8',x,y-.06,z,6.7,1.82,.3);back.rotation.z=.018;
+   box(color,x,y,z-.12,6.4,1.6,.24);const m=mesh(new THREE.PlaneGeometry(5.9,1.2),makeText(text,'#fff8e8',null,2048,512),x,y,z-.255);m.rotation.y=Math.PI;
+   for(const side of [-1,1]){sphere('#ffdf88',x+side*3.13,y,z-.16,.17,.17,.14);const cap=sphere('#ffefbb',x+side*2.95,y+.61,z-.24,.07,.07,.035);}
+ }
  const deckMaterials=new Map();
  function surfaceMaterial(color){
    if(deckMaterials.has(color))return deckMaterials.get(color);
@@ -60,6 +64,42 @@ export function buildScenery(c,round){
   }
   for(let i=0;i<7;i++){const a=i*Math.PI*2/7;balloon(Math.sin(a)*38,11+i%3*4,Math.cos(a)*38,['#f789b6','#ffd26e','#8f84e8'][i%3],1);}
 
+ }
+ // Little spectator terraces sit beyond the rails. Their audience is instanced,
+ // so the lively carnival dressing costs only a handful of draw calls.
+ function spectatorTerrace(x,y,z,side=1){
+   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=side>0?Math.PI/2:-Math.PI/2;world.add(g);
+   box('#af8ad8',0,-.75,0,7.4,1.5,3.8,g);box('#ffc7df',0,-.03,-.75,7.15,.18,1.65,g);box('#e9c8f0',0,.5,.55,7.15,1.05,1.25,g);
+   for(const sx of [-3.35,3.35]){cylinder('#fff0d3',sx,1.6,.8,.13,4,g);sphere('#ffda70',sx,3.68,.8,.22,.22,.22,g);}
+   const canopy=box('#ffe39a',0,3.63,.65,7.7,.26,3.7,g);canopy.rotation.x=-.06;
+   for(let i=0;i<8;i++){const valance=sphere(i%2?'#ff97c1':'#ffe7a5',-3.3+i*.94,3.4,-1.08,.49,.36,.1,g);}
+   const palette=['#ffd475','#b6e8d8','#f498c7','#b89ae8','#90d5ef'];
+   for(let row=0;row<2;row++)for(let i=0;i<5;i++){
+    const lx=-2.65+i*1.3,ly=row*.55+.43,lz=row*.95-.65;
+    const point=new THREE.Vector3(lx,ly,lz).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position),color=palette[(i+row)%palette.length];
+    puff(color,point.x,point.y,point.z,.36,.49,.36);
+    const face=new THREE.Vector3(lx,ly+.1,lz-.31).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);
+    // Ellipsoid face and eyes face inward toward the track, staying outside play.
+    puff('#fff6e6',face.x,face.y,face.z,.08,.21,.24);
+    for(const eye of [-1,1]){const eyePoint=new THREE.Vector3(lx+eye*.08,ly+.13,lz-.38).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);puff('#615477',eyePoint.x,eyePoint.y,eyePoint.z,.02,.055,.025);}
+    const hand=new THREE.Vector3(lx+.41,ly+.32,lz).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);puff(color,hand.x,hand.y,hand.z,.14,.16,.14);
+   }
+ }
+ function pennants(x,y,z,length=13){
+   const points=Array.from({length:25},(_,i)=>new THREE.Vector3(x,y-1.2*Math.sin(i/24*Math.PI),z+i/24*length));
+   mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),32,.025,4,false),'#fff4d9',0,0,0);
+   for(const end of [0,length]){cylinder('#ffc46d',x,y-2,z+end,.13,4.2);sphere('#fff0c3',x,y+.16,z+end,.21,.21,.21);}
+   const shape=new THREE.Shape();shape.moveTo(-.42,0);shape.lineTo(.42,0);shape.quadraticCurveTo(.08,-.9,0,-.95);shape.quadraticCurveTo(-.08,-.9,-.42,0);
+   const geometry=new THREE.ExtrudeGeometry(shape,{depth:.035,bevelEnabled:true,bevelSize:.025,bevelThickness:.018,bevelSegments:2,steps:1,curveSegments:8});
+   for(let i=0;i<10;i++){const t=(i+.5)/10,flag=mesh(geometry,['#f989b8','#ffe28c','#a5e1d3','#bba0ea'][i%4],x,y-1.2*Math.sin(t*Math.PI),z+t*length);flag.rotation.y=Math.PI/2;animated.push({kind:'pennant',mesh:flag,phase:i*.7+z});}
+ }
+ if(round===0){
+   for(const [index,ratio] of [.14,.46,.72,.94].entries()){
+    const z=firstZ+courseLength*ratio,y=trackHeight(z),side=index%2?1:-1;
+    spectatorTerrace(side*23,y-1.4,z,side);pennants(-side*19,y+4.1,z-7,14);
+   }
+ }else{
+   spectatorTerrace(-27,-1,0,-1);spectatorTerrace(27,-1,0,1);pennants(-23,5,-17,12);pennants(23,5,6,12);
  }
  // A toy landscape surrounds every arena, with silhouettes visible above the horizon.
  function tree(x,y,z,size=1,color='#b2eb43'){
@@ -107,7 +147,7 @@ export function buildScenery(c,round){
   const instances=new THREE.InstancedMesh(geometries.sphere,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
   puffs.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});instances.instanceMatrix.needsUpdate=true;instances.computeBoundingSphere();world.add(instances);
  }
- return {update(time){for(const a of animated){if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
+ return {update(time){for(const a of animated){if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.rotation.x=Math.sin(time*1.9+a.phase)*.16;a.mesh.rotation.y=Math.PI/2+Math.sin(time*1.3+a.phase)*.08;}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
      const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.mesh.rotation.z=0;
    }}}};
 }

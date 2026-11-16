@@ -1,4 +1,5 @@
 import {makeRaceToys,toyFloor,grabBlock,placeHeldBlock,updateBlocks,collideRaceToys,toyBotInput} from './race-toys.mjs';
+import {tryMantle,updateMantle} from './mantle.mjs';
 // Deterministic, renderer-independent game rules. All contestants use the same physics.
 export const PRESETS = [
   {name:'Bubblegum', color:'#f85ca8', accent:'#ffd657'},
@@ -27,7 +28,7 @@ export const ROUND_INFO = [
   {name:'Honeycomb Heights', type:'FINAL', subtitle:'Three honeycomb terraces. One golden crown.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
 export const RACE_FINISH=212;
-export const RACE_CHECKPOINTS=[40,79,115,165,186,208];
+export const RACE_CHECKPOINTS=[40,79,106,115,165,186,208];
 export const GAPS=[[34,37.5],[72,76],[110,113.5],[180,184]];
 export const TRACKS=[[-15,34],[37.5,72],[76,110],[113.5,180],[184,224]];
 // Collision and visible ramp geometry share this profile.
@@ -36,7 +37,7 @@ export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(s)re
 export const LAUNCHERS=[{x:-8,z:117,r:1.65},{x:8,z:117,r:1.65}];
 export const PENDULUMS=[{z:126,phase:0}];
 export function pendulumX(time,phase){return Math.sin(time*1.65+phase)*8;}
-export const SWEEPERS=[{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:0,z:171,length:12,speed:-1.5}];
+export const SWEEPERS=[{x:-6,z:3,length:7,speed:1.9},{x:6,z:3,length:7,speed:-1.9},{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:0,z:171,length:12,speed:-1.5}];
 export const BUMPERS=[{x:-7,z:134,r:1.45},{x:7,z:134,r:1.45},{x:-7,z:190,r:1.5},{x:7,z:190,r:1.5}];
 export const SPIN={low:.65,high:2.35,hubRadius:1.1,spawnRadius:9.6};
 export const SPIN_DROP_ORDER=[2,8,5,11,0,6,3,9,1,7,4,10];
@@ -68,7 +69,7 @@ export class Match {
     const ids=this.survivors;
     ids.forEach((id,i)=>{
       const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?SPIN.spawnRadius:3+(i%3)*3.2;
-      const slot=i===0?4:i===4?0:i;
+      const slot=i===0?54:i===54?0:i;
       Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:index===1?angle+Math.PI/2:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,bounceCooldown:0,target:null,think:0,hesitate:0,voiceStep:0,progress:0,falls:0,eliminatedAt:0});
     });
     if(index===2){
@@ -81,7 +82,7 @@ export class Match {
       const available=this.tiles.filter(t=>t.layer===0&&Math.hypot(t.x,t.z)>8&&Math.hypot(t.x,t.z)<15);
       ids.forEach((id,i)=>{const angle=i/ids.length*Math.PI*2,x=Math.sin(angle)*12,z=Math.cos(angle)*12;available.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));const choice=available.findIndex(t=>this.startPads.every(p=>Math.hypot(p.x-t.x,p.z-t.z)>3.2));const tile=available.splice(choice<0?0:choice,1)[0];this.startPads.push({id,x:tile.x,z:tile.z,y:13,active:true});Object.assign(this.beans[id],{x:tile.x,z:tile.z,y:13,angle:angle+Math.PI});});
     }
-    for(const b of this.participants)Object.assign(b,{reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,buildDone:false,buildBlock:null,bodyCooldown:0,impactCooldown:0,bump:0});
+    for(const b of this.participants)Object.assign(b,{reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,pickupCooldown:0,buildDone:false,buildBlock:null,buildBase:null,climbBase:null,mantle:null,mantleCooldown:0,bodyCooldown:0,impactCooldown:0,bump:0});
     if(index===0)Object.assign(this,makeRaceToys(this.random,trackHeight));
   }
   start(){if(this.phase==='intro')this.phase='countdown';}
@@ -186,7 +187,7 @@ export class Match {
   }
   resolveBeanContacts(participants){
     for(let pass=0;pass<2;pass++)for(let i=0;i<participants.length;i++)for(let j=i+1;j<participants.length;j++){
-      const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||Math.abs(a.y-b.y)>BEAN_HEIGHT*.8)continue;
+      const a=participants[i],b=participants[j];if(!a.alive||!b.alive||a.qualified||b.qualified||a.mantle||b.mantle||Math.abs(a.y-b.y)>BEAN_HEIGHT*.8)continue;
       let dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>=BEAN_RADIUS*2)continue;if(d<.0001){dx=1;dz=0;d=1e-4;}
       const nx=dx/(d<.001?1:d),nz=dz/(d<.001?1:d),separate=Math.max(0,BEAN_RADIUS*2-d-.003)*.5;a.x-=nx*separate;a.z-=nz*separate;b.x+=nx*separate;b.z+=nz*separate;
       const closing=(a.vx-b.vx)*nx+(a.vz-b.vz)*nz;if(closing<=0||pass>0)continue;
@@ -204,6 +205,8 @@ export class Match {
     if(this.round===0)updateBlocks(this,dt);
     const participants=this.active;
     for(const b of participants){
+      b.mantleCooldown=Math.max(0,b.mantleCooldown-dt);b.pickupCooldown=Math.max(0,b.pickupCooldown-dt);
+      if(updateMantle(this,b,dt))continue;
       b.reaction=Math.max(0,(b.reaction||0)-dt);if(this.round===0&&b.carryId!==null&&b.stun>.1)grabBlock(this,b,false);b.bodyCooldown=Math.max(0,b.bodyCooldown-dt);b.impactCooldown=Math.max(0,b.impactCooldown-dt);b.bump=Math.max(0,b.bump-dt);
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);b.bounceCooldown=Math.max(0,(b.bounceCooldown||0)-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
@@ -224,6 +227,7 @@ export class Match {
       const slopeCross=connected&&oldY>=previousFloor.y-.08&&b.y<=floor.y&&b.vy<=rise/dt;
       const landing=floor&&((b.y<=floor.y&&b.vy<=0&&oldY>=floor.y-.15)||slopeCross||(wasGrounded&&connected&&b.vy<=0));
       if(landing){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=1.05;this.emit('crumble',{id:b.id});}if(!wasGrounded&&impactSpeed< -11&&b.bounceCooldown<=0){b.vy=Math.min(2.5,-impactSpeed*.16);b.grounded=false;b.bounceCooldown=.45;this.emit('bounce',{id:b.id,force:-impactSpeed});}}
+      if(tryMantle(this,b,move))continue;
       if(this.round===0&&b.carryId!==null)placeHeldBlock(this,b);
       b.step+=Math.hypot(b.vx,b.vz)*dt;
       if(b.grounded&&b.step-(b.voiceStep||0)>3.8){b.voiceStep=b.step;this.emit('chatter',{id:b.id});}

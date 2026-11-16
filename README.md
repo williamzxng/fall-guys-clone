@@ -16,7 +16,7 @@ Open http://127.0.0.1:5173. The preview serves `dist/`; run `npm run build` and 
 
 ## Play
 
-The lobby focuses on your bean and Play. Open Customize to use the Color, Pattern, and Headwear tabs: 16 palettes, custom body/accent colors, 13 patterns, and 12 headwear choices (including no hat). Bots use the same wardrobe. Looks, name, and audio/graphics settings are saved in browser local storage.
+The lobby puts the Bean Bash logo and Play on the left, your bean beside them, and Randomize within one click. Open Customize to use the Color, Pattern, and Headwear tabs: 16 palettes, custom body/accent colors, 13 patterns, and 12 headwear choices (including no hat). Bots use the same wardrobe. Looks, name, and audio/graphics settings are saved in browser local storage.
 
 | Input | Action |
 | --- | --- |
@@ -24,14 +24,15 @@ The lobby focuses on your bean and Play. Open Customize to use the Color, Patter
 | V | Toggle camera-directed auto-run; W/S cancels |
 | Space | Jump |
 | Left click / E / Ctrl | Dive |
-| Shift / right mouse | Briefly grab a nearby bean |
+| Shift / right mouse | Hold to carry a highlighted block; release on the placement preview to drop or stack. Otherwise grab a nearby bean |
+| Jump toward an edge | Automatically mantle a reachable ledge in 0.34 seconds |
 | Mouse movement | Free 360° camera orbit, with vertical look |
 | Scroll wheel | Zoom camera |
 | Q / R | Optional camera rotation keys |
 | F | Recenter the camera behind your bean |
 | Escape | Open/close game menu |
 
-1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, four gaps, a moving shuttle, two breakaway-door rows, movable stacking blocks, a 20-unit summit, a 13-unit jump down, checkpoints, and a finish line. First 30 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
+1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, four gaps, a moving shuttle, three breakaway-door rows, a mandatory full-width wall with four two-block building routes, a 20-unit summit, a 13-unit jump down, checkpoints, and a finish line. The player starts in the back row behind fifty rivals. First 30 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
 2. **Lollipop Loop:** 30 → 15. Accelerating counter-rotating beams with stronger knockback, a shrinking arena from eight seconds, and permanent floor drops from eleven seconds. Each slice flashes and wobbles for 1.8 seconds before falling. A 65-second fallback resolves ties by proximity to the center; five seeded checks finish naturally in about 20–21 seconds.
 3. **Honeycomb Heights:** 15 → 1. Each finalist starts on their own floating pad, five units above an untouched top tile, and hops into three layers of hex tiles that crumble when stepped on. Upper layers eventually collapse to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center.
 
@@ -39,7 +40,7 @@ Movement follows the visible camera: W runs toward its view direction; A/S/D mov
 
 Mouse capture is requested when starting/resuming a round; Escape releases it and opens the live game menu. If an embedded browser rejects pointer lock, mouse movement still rotates the camera without holding a button, and moving to the left/right edge keeps rotating indefinitely. Q/R remain available. Full mouse capture works in browsers that permit the Pointer Lock API.
 
-Eliminated players can spectate the rest of the show, change the followed bean, or restart. Qualified players spectate until the next round. Opening the menu or switching focus disables your controls, but does not pause the simulation. Browser background throttling may reduce simulation speed in an inactive tab.
+Eliminated players can spectate the rest of the show, change the followed bean, or restart. Qualified players get a 3.6-second freeze-pose camera celebration with flying confetti and a recorded brass fanfare before spectating until the next round. Opening the menu or switching focus disables your controls, but does not pause the simulation. Browser background throttling may reduce simulation speed in an inactive tab.
 
 The race includes connected ramps rising from 0 to 20 world units across a 212-unit race, elevated gap crossings, launch pads, moving wrecking balls, and checkpoint respawns at the correct height. Survival has a flat circular floor, one central hub, clear low/high beam heights, and evenly spaced circular spawns. The final retains three collapsing layers. Racing lanes are 26–30 units wide, with beans at 68% of their original size and matching smaller collision radii. The camera starts closer (11.2 units), slightly lower, and frames the player below center. Yellow guard rails, lime hills, rounded trees, pink snow-capped mountains and puffy clouds frame the courses. A gradient sky, atmospheric distance haze, textured racing surfaces, moving foliage and soft directional lighting add depth. A minimal round badge and qualification counter accompany the candy-colored HUD. A white/pink arrow tracks the player; a gray silhouette appears when another bean or scenery hides them.
 
@@ -49,12 +50,16 @@ Platforms and props use rounded boxes, beveled cylinders and softly extruded sha
 
 Honeycomb tiles retain their full footprint during the 1.05-second warning. They brighten and wobble, then lose collision at release and fall under visual gravity with a tumble and fade. Upper decks remain visible; only tiles directly between camera and bean become translucent. The camera no longer jumps up to an overhead deck, and separate raised starting pads keep all 15 finalists off the live floor until the countdown ends.
 
+Every round opens with a rendered track postcard, its name and objective, and a skippable 8.5-second fly-through that settles behind the starting bean. Reduced-motion preference skips camera flight. Pickup works while holding grab and approaching within 3.1 units. A green placement preview snaps to stack tops, support blocks cannot be pulled from under stacks, and bots reserve building jobs, then choose less crowded completed routes.
+
 ## Implementation
 
 - `src/simulation.mjs`: deterministic fixed-step physics, course collision, bot steering, eliminations, and round progression. Rendering-independent, using the same physics for all 60 participants.
 - `src/main.mjs`: Three.js rendering, procedural models and textures, camera, input, UI, audio, and persistence.
 - `src/characters.mjs`: capsule/sphere rig with shoulder and hip pivots, expressive faces, soft matte patterned skins, matching feet and attached accessories. No external model files or Blender required.
 - `src/soft-shapes.mjs`: reusable rounded-box and cylinder shapes, beveled honeycomb tiles and floor slices.
+- `src/mantle.mjs`: bounded ledge reach, short smooth pull-up, and support-loss cancellation.
+- `src/course-shots.mjs`: deterministic cinematic camera paths.
 - `src/motion.mjs`: smooth warning, tumbling debris and fade curves shared by collapsing platforms.
 - `src/sunshine.mjs`: subtle bloom, saturation grading, tone mapping and antialiasing, with a lower-cost graphics option.
 - `src/foam.mjs`: cached padded materials with shared microtexture maps.
@@ -65,7 +70,7 @@ Honeycomb tiles retain their full footprint during the 1.05-second warning. They
 - `src/style.css`, `src/index.html`: responsive lobby, creator, HUD, dialogs, and course previews.
 - `scripts/build.mjs`: copies static source and pinned Three.js modules into `dist/`.
 - `scripts/serve.mjs`: local preview server bound to loopback.
-- `tests/match.test.mjs`: 28 gameplay checks covering full show progression, camera-relative controls, qualification caps, obstacle clearance, permanent floor warnings, faster survival, continuous collapse motion and physical landing bounces.
+- `tests/match.test.mjs`: 34 gameplay checks covering full show progression, camera-relative controls, qualification caps, obstacle clearance, permanent floor warnings, faster survival, continuous collapse motion and physical landing bounces.
 
 ```sh
 npm test

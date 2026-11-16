@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match,ROUND_INFO,RACE_FINISH,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,LAUNCHERS,spinSectorState } from '../src/simulation.mjs';
-import {grabBlock,updateBlocks,BLOCK_HEIGHT,DOOR_ROWS,collideRaceToys} from '../src/race-toys.mjs';
+import {grabBlock,updateBlocks,BLOCK_HEIGHT,DOOR_ROWS,collideRaceToys,placementTarget,pickupCandidate,STACK_ZONE} from '../src/race-toys.mjs';
 import {collapsePose,tumblePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
+import {tryMantle,updateMantle,MANTLE_DURATION} from '../src/mantle.mjs';
+import {courseShot} from '../src/course-shots.mjs';
 
 function runRound(m,autoplay=false){
   m.start();
@@ -167,10 +169,10 @@ test('door rows always provide breakable routes and solid doors stay solid',()=>
 test('grabbed foam blocks follow, release, and settle on another block',()=>{
  const m=new Match({seed:20});m.survivors=[0];m.phase='playing';const b=m.player,p=m.blocks[4];Object.assign(b,{x:p.x,z:p.z-1.8,y:8,angle:0});
  assert.equal(grabBlock(m,b,true),true);assert.equal(b.carryId,p.id);assert.equal(p.heldBy,0);
- Object.assign(b,{x:-4,z:90.45,y:8,angle:0,vx:0,vz:0});grabBlock(m,b,false);assert.equal(b.carryId,null);assert.equal(p.heldBy,null);assert.equal(p.x,-4);assert.equal(p.z,92);
- for(let i=0;i<90;i++)updateBlocks(m,1/60);assert.ok(Math.abs(p.y-(8+BLOCK_HEIGHT))<.001);assert.equal(m.floorAt(-4,92,20).y,8+BLOCK_HEIGHT*2);
+ Object.assign(b,{x:-3.4,z:90.6,y:8,angle:0,vx:0,vz:0});grabBlock(m,b,false);assert.equal(b.carryId,null);assert.equal(p.heldBy,null);assert.equal(p.x,-3);assert.equal(p.z,92.8);
+ for(let i=0;i<90;i++)updateBlocks(m,1/60);assert.ok(Math.abs(p.y-(8+BLOCK_HEIGHT))<.001);assert.equal(m.floorAt(-3,92.8,20).y,8+BLOCK_HEIGHT*2);
  // A jumper can land on the stack instead of passing through its top.
- Object.assign(b,{x:-4,z:92,y:10.6,vy:-5,vx:0,vz:0,grounded:false});m.update(1/30);assert.equal(b.y,10.5);assert.equal(b.grounded,true);
+ Object.assign(b,{x:-3,z:92.8,y:10.6,vy:-5,vx:0,vz:0,grounded:false});m.update(1/30);assert.equal(b.y,10.5);assert.equal(b.grounded,true);
 });
 
 
@@ -182,5 +184,43 @@ test('builders use the same carry and stacking rules as the player',()=>{
 
 test('a released block cannot remain embedded inside the climbing platform',()=>{
  const m=new Match({seed:18}),p=m.blocks[4];Object.assign(p,{x:0,z:96,y:8.5,vx:0,vy:0,vz:0});updateBlocks(m,1/60);
- assert.ok(p.z<=94-1.1||p.z>=105+1.1||Math.abs(p.x)>=8+1.1);
+ assert.ok(p.z<=STACK_ZONE.front-1.1||p.z>=STACK_ZONE.back+1.1||Math.abs(p.x)>=STACK_ZONE.halfWidth+1.1);
+});
+
+test('the player starts at the back with fifty rivals in front',()=>{
+ const m=new Match({seed:9});assert.equal(m.player.z,Math.min(...m.participants.map(b=>b.z)));assert.equal(m.participants.filter(b=>b.z>m.player.z).length,50);
+ assert.equal(new Set(m.participants.map(b=>`${b.x}:${b.z}`)).size,60);
+});
+
+test('holding grab acquires a nearby block and the preview matches the released stack',()=>{
+ const m=new Match({seed:15}),b=m.player,p=m.blocks[4],base=m.blocks[0];m.survivors=[0];m.phase='playing';Object.assign(b,{x:p.x,z:p.z-4,y:8,angle:0});
+ assert.equal(grabBlock(m,b,true),false);b.z=p.z-2.9;assert.equal(pickupCandidate(m,b),p);assert.equal(grabBlock(m,b,true),true);
+ Object.assign(b,{x:base.x+.8,z:base.z-2.2,y:8,angle:0});const target=placementTarget(m,b);assert.ok(target.stacked);grabBlock(m,b,false);
+ assert.equal(p.x,target.x);assert.equal(p.z,target.z);for(let i=0;i<30;i++)updateBlocks(m,1/60);assert.equal(p.y,target.y);
+ // Supporting blocks stay put when someone grabs the top of the stack.
+ b.pickupCooldown=0;Object.assign(b,{x:base.x,z:base.z-2,y:8,angle:0});assert.equal(pickupCandidate(m,b),p);
+});
+
+test('the mandatory wall cannot be bypassed on either side or mantled from one block',()=>{
+ for(const x of [-14.3,-11,0,11,14.3]){const m=new Match({seed:1});m.survivors=[0];m.phase='playing';m.blocks=[];const b=m.player;Object.assign(b,{x,z:92,y:8,angle:0});
+  for(let i=0;i<180;i++)m.update(1/60,{z:1,jump:i%50===0,dive:i%50===20});assert.ok(b.z<STACK_ZONE.front,'wall spans every supported lane');assert.equal(b.falls,0);
+ }
+ const m=new Match({seed:1}),b=m.player;Object.assign(b,{x:0,z:93.6,y:10.8,vy:0,grounded:false,carryId:null});assert.equal(tryMantle(m,b,{x:0,z:1}),false,'a single-block jump cannot reach the wall lip');
+});
+
+test('jumping onto a two-block stack and then mantling the wall completes a real climb',()=>{
+ const m=new Match({seed:1});m.survivors=[0];m.phase='playing';const b=m.player,base=m.blocks[1],top=m.blocks[5];Object.assign(top,{x:base.x,z:base.z,y:9.25});m.blocks=[base,top];
+ Object.assign(b,{x:base.x,z:base.z-1.65,y:8,vz:0,angle:0});let mantles=0,reachedTop=false;
+ for(let i=0;i<170;i++){m.update(1/60,{z:1,jump:b.grounded});mantles+=m.events.filter(e=>e.type==='mantle').length;reachedTop ||= b.z>94&&b.z<102&&b.y>=12.35;m.events=[];}
+ assert.ok(mantles>=2);assert.ok(reachedTop);assert.ok(b.z>102,'climbs over and drops down the far side');assert.equal(b.falls,0);
+});
+
+test('a mantle releases control quickly and cancels if its supporting block is taken',()=>{
+ const m=new Match({seed:1}),b=m.player,p=m.blocks[0];Object.assign(b,{x:p.x,z:p.z-1.48,y:9.25-.7,vy:0,grounded:false});assert.ok(tryMantle(m,b,{x:0,z:1}));
+ for(let i=0;i<Math.ceil(MANTLE_DURATION*60)+1;i++)updateMantle(m,b,1/60);assert.equal(b.mantle,null);assert.equal(b.grounded,true);assert.equal(b.y,9.25);
+ Object.assign(b,{x:p.x,z:p.z-1.48,y:8.55,vy:0,grounded:false,mantleCooldown:0});assert.ok(tryMantle(m,b,{x:0,z:1}));p.heldBy=1;assert.equal(updateMantle(m,b,1/60),false);assert.equal(b.mantle,null);
+});
+
+test('all course fly-throughs end exactly at the starting follow camera',()=>{
+ const finish=[1,5,-20,1,1,-10];for(let round=0;round<3;round++){for(let i=0;i<=100;i++)assert.ok(courseShot(round,i/100,finish).every(Number.isFinite));assert.deepEqual(courseShot(round,1,finish),finish);}
 });

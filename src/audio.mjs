@@ -104,7 +104,7 @@ export class PartyAudio{
   }));
   this.sampleStatus=results.every(r=>r.status==='fulfilled')?'ready':this.samples.size?'partial':'fallback';
  }
- sample(family,midi,t,duration,volume,pan=0){
+ sample(family,midi,t,duration,volume,pan=0,bus=this.musicBus){
   if(!(volume>0)||!this.ctx)return false;
   const available=(SAMPLE_BANK[family]??[]).filter(([file])=>this.samples.has(file));if(!available.length)return false;
   const [file,root]=available.reduce((a,b)=>Math.abs(a[1]-midi)<=Math.abs(b[1]-midi)?a:b),c=this.ctx,buffer=this.samples.get(file);
@@ -113,8 +113,8 @@ export class PartyAudio{
   const length=Math.min(buffer.duration/rate,Math.max(duration,drum?.04:.14)+release),hold=Math.max(.012,length-release);
   source.buffer=buffer;source.playbackRate.value=rate;filter.type=family==='shaker'?'highpass':'lowpass';filter.frequency.value=family==='bass'?2400:family==='kick'?1600:family==='shaker'?1800:11000;filter.Q.value=.45;
   gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(volume,t+.004);gain.gain.setValueAtTime(volume,t+hold);gain.gain.exponentialRampToValueAtTime(.0001,t+length);
-  panner.pan.value=pan;source.connect(filter);filter.connect(gain);gain.connect(panner);panner.connect(this.musicBus);
-  if(!['bass','kick','shaker'].includes(family))panner.connect(this.reverb);
+  panner.pan.value=pan;source.connect(filter);filter.connect(gain);gain.connect(panner);panner.connect(bus);
+  if(bus===this.musicBus&&!['bass','kick','shaker'].includes(family))panner.connect(this.reverb);
   source.start(t);source.stop(t+length+.015);this.clean(source,[source,filter,gain,panner]);return true;
  }
  instrument(midi,t,duration,volume,patch='marimba',pan=0){
@@ -181,6 +181,11 @@ export class PartyAudio{
   if(type==='doorBreak'){this.noise(.19,v*.65,null,1400);this.tone(210,80,.17,v*.7,'triangle');this.tone(630,390,.075,v*.3,'sine',t+.035);return;}
   if(type==='blockGrab'){this.noise(.1,v*.25,null,750);this.tone(220,270,.1,v*.3,'sine');return;}
   if(type==='blockDrop'){this.tone(150,55,.2,v*.85,'sine');this.noise(.065,v*.3,null,900);return;}
+  if(type==='mantle'){this.tone(310,570,.18,v*.3,'sine');this.noise(.08,v*.1,null,950);return;}
+  if(type==='qualified'){
+   [74,78,81,86].forEach((n,i)=>{const at=t+i*.12;if(!this.sample('brass',n,at,.24,v*.8,(i-1.5)*.1,this.effectsBus))this.tone(note(n),note(n),.25,v*.6,'sine',at);});
+   [62,66,69].forEach(n=>this.sample('strings',n,t+.4,.55,v*.55,0,this.effectsBus));this.noise(.5,v*.3,t+.08,1900);this.musicDipUntil=t+.9;return;
+  }
   if(type==='step'){this.tone(110+(id%5)*13,58,.065,v*.35,'triangle');return;}
   if(type==='land'){this.tone(150,52,.16,v*.85,'sine');this.noise(.07,v*.35,null,700);return;}
   if(type==='jump'){this.tone(240,510,.1,v*.4,'sine');return;}

@@ -12,6 +12,6 @@ export function createSunshine(renderer,scene,camera){
  const grade=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:`uniform sampler2D tDiffuse;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);float y=dot(c.rgb,vec3(.2126,.7152,.0722));c.rgb=mix(vec3(y),c.rgb,1.09);gl_FragColor=vec4(max(c.rgb,vec3(0.0)),c.a);}`});composer.addPass(grade);
  // OutputPass is the sole tone mapping / sRGB conversion. FXAA follows it.
  composer.addPass(new OutputPass());const aa=new ShaderPass(FXAAShader);composer.addPass(aa);
- function resize(){const ratio=renderer.getPixelRatio();composer.setPixelRatio(ratio);composer.setSize(innerWidth,innerHeight);aa.uniforms.resolution.value.set(1/(innerWidth*ratio),1/(innerHeight*ratio));}
+ function resize(width=innerWidth,height=innerHeight){const ratio=renderer.getPixelRatio();composer.setPixelRatio(ratio);composer.setSize(width,height);aa.uniforms.resolution.value.set(1/(width*ratio),1/(height*ratio));}
  resize();return {render:()=>composer.render(),resize,quality:high=>{bloom.enabled=high;resize();}};
 }
