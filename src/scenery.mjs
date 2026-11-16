@@ -7,7 +7,7 @@ export function skyTexture(){
  if(sky)return sky;const canvas=document.createElement('canvas');canvas.width=16;canvas.height=512;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,0,512);g.addColorStop(0,'#259eea');g.addColorStop(.46,'#63d9f3');g.addColorStop(.8,'#b3f1f2');g.addColorStop(1,'#e0fff1');ctx.fillStyle=g;ctx.fillRect(0,0,16,512);sky=new THREE.CanvasTexture(canvas);sky.colorSpace=THREE.SRGBColorSpace;return sky;
 }
 export function buildScenery(c,round){
- const {world,mesh,box,sphere,cylinder,material,geometries,makeText}=c;const animated=[];
+ const {world,mesh,box,sphere,cylinder,material,geometries}=c;const animated=[];
  const firstZ=PROFILE[0][0],lastZ=PROFILE.at(-1)[1],courseLength=lastZ-firstZ;
  const batches=new Map(),transform=new THREE.Object3D();
  // Small plants and clouds share geometry and batches, keeping the vista inexpensive.
@@ -18,11 +18,6 @@ export function buildScenery(c,round){
  function flag(x,y,z,color){beam([x,y,z],[x,y+3.5,z],.06,'#fff9e2');const f=box(color,x+.58,y+3,z,1.2,.7,.04);f.rotation.y=.25;}
  function balloon(x,y,z,color,scale=1){const g=new THREE.Group();world.add(g);g.position.set(x,y,z);g.scale.setScalar(scale);sphere(color,0,0,0,2.2,2.8,2.2,g);for(let i=0;i<6;i++){const a=i*Math.PI/3,points=Array.from({length:17},(_,j)=>{const p=j*Math.PI/16;return new THREE.Vector3(Math.sin(p)*Math.cos(a)*2.22,Math.cos(p)*2.82,Math.sin(p)*Math.sin(a)*2.22);});mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),24,.035,4,false),'#fff6df',0,0,0,1,1,1,g);}
    box('#fbc96f',0,-3.4,0,1.15,.65,1,g);for(const x of [-.45,.45])beam([x,-2.5,0],[x,-3.15,0],.04,'#d3ad78',g);animated.push({kind:'balloon',mesh:g,y});}
- function banner(x,y,z,text,color='#7556cb'){
-   const back=box('#fff0d8',x,y-.06,z,6.7,1.82,.3);back.rotation.z=.018;
-   box(color,x,y,z-.12,6.4,1.6,.24);const m=mesh(new THREE.PlaneGeometry(5.9,1.2),makeText(text,'#fff8e8',null,2048,512),x,y,z-.255);m.rotation.y=Math.PI;
-   for(const side of [-1,1]){sphere('#ffdf88',x+side*3.13,y,z-.16,.17,.17,.14);const cap=sphere('#ffefbb',x+side*2.95,y+.61,z-.24,.07,.07,.035);}
- }
  const deckMaterials=new Map();
  function surfaceMaterial(color){
    if(deckMaterials.has(color))return deckMaterials.get(color);
@@ -53,8 +48,6 @@ export function buildScenery(c,round){
   for(const z of RACE_CHECKPOINTS){const segment=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(!segment)continue;const y=trackHeight(z),w=segment[4];box('#fff5d5',0,y+.035,z,w-.5,.035,.25);flag(-w/2-.6,y,z,'#fc6ca9');flag(w/2+.6,y,z,'#9c76e8');}
   for(const p of LAUNCHERS){const y=trackHeight(p.z);cylinder('#6c4bb3',p.x,y+.08,p.z,p.r,.16);cylinder('#ef7eb4',p.x,y+.18,p.z,p.r*.85,.12);const pad=mesh(geometries.ring,'#fff4ac',p.x,y+.3,p.z,1.05,1.05,1.05);pad.rotation.x=Math.PI/2;animated.push({kind:'pad',mesh:pad,y:y+.3});for(let k=0;k<3;k++){const arr=box('#fff4c1',p.x,y+.23,p.z+(k-1)*.45,.45,.05,.15);arr.rotation.y=Math.PI/4;}}
   for(const p of PENDULUMS){const y=trackHeight(p.z),width=(PROFILE.find(s=>p.z>=s[0]&&p.z<=s[1])?.[4]??30)/2+1;beam([-width,y,p.z],[-width,y+10,p.z],.25,'#8c5dd1');beam([width,y,p.z],[width,y+10,p.z],.25,'#8c5dd1');beam([-width,y+10,p.z],[width,y+10,p.z],.35,'#fff1d2');const g=new THREE.Group();world.add(g);g.position.set(0,y+9,p.z);beam([0,0,0],[0,-7.3,0],.08,'#eee6f4',g);sphere('#fc63a5',0,-7.3,0,1.45,1.45,1.45,g);const belt=mesh(geometries.ring,'#fff3cb',0,-7.3,0,1.44,1.44,1.44,g);belt.rotation.x=Math.PI/2;animated.push({kind:'pendulum',mesh:g,phase:p.phase});}
-  const signs=['JELLY JUNCTION','CLOUD CARNIVAL','SUGAR SUMMIT'];
-  for(let i=0;i<3;i++){const target=firstZ+courseLength*(.2+i*.29),segment=PROFILE.reduce((best,p)=>Math.abs((p[0]+p[1])/2-target)<Math.abs((best[0]+best[1])/2-target)?p:best,PROFILE[0]),z=(segment[0]+segment[1])/2,y=trackHeight(z),x=-segment[4]/2-4.4;banner(x,y+3.6,z,signs[i],['#d05b9d','#4b9dba','#9670ce'][i]);beam([x,y-.4,z],[x,y+2.8,z],.18,'#fff2d6');sphere('#ffce66',x,y-.3,z,.7,.25,.7);}
   for(let i=0;i<6;i++){const z=firstZ+courseLength*(i+.5)/6;balloon((i%2?1:-1)*43,trackHeight(z)+17+(i%3)*3,z,['#f986bd','#ffc558','#8c83e8','#6edaca'][i%4],.85);}
  }else{
   // Distinct toy sets frame each arena while keeping every decorative object
@@ -85,7 +78,7 @@ export function buildScenery(c,round){
    for(let i=0;i<6;i++){const a=i*Math.PI/3;candyWheel(Math.sin(a)*25,3.1,Math.cos(a)*25,a);}
   }else{
    // Honeycomb Heights floats through a warm cloud garden. Its distant bees
-   // are plush spectator balloons, never obstacles in a contestant's path.
+   // are plush decorative balloons, never obstacles in a contestant's path.
    function beeBalloon(x,y,z,phase){
     const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=-phase;world.add(g);
     sphere('#ffd36d',0,0,0,1.28,.98,1.8,g);
@@ -105,26 +98,6 @@ export function buildScenery(c,round){
   }
   for(let i=0;i<4;i++){const a=i*Math.PI/2+.8;balloon(Math.sin(a)*48,15+i%2*6,Math.cos(a)*48,round===1?['#f789b6','#8ce0d1'][i%2]:['#ffd26e','#bba5e8'][i%2],.8);}
  }
- // Little spectator terraces sit beyond the rails. Their audience is instanced,
- // so the lively carnival dressing costs only a handful of draw calls.
- function spectatorTerrace(x,y,z,side=1){
-   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=side>0?Math.PI/2:-Math.PI/2;world.add(g);
-   box('#af8ad8',0,-.75,0,7.4,1.5,3.8,g);box('#ffc7df',0,-.03,-.75,7.15,.18,1.65,g);box('#e9c8f0',0,.5,.55,7.15,1.05,1.25,g);
-   for(const sx of [-3.35,3.35]){cylinder('#fff0d3',sx,1.6,.8,.13,4,g);sphere('#ffda70',sx,3.68,.8,.22,.22,.22,g);}
-   const canopy=box('#ffe39a',0,3.63,.65,7.7,.26,3.7,g);canopy.rotation.x=-.06;
-   for(let i=0;i<8;i++){const valance=sphere(i%2?'#ff97c1':'#ffe7a5',-3.3+i*.94,3.4,-1.08,.49,.36,.1,g);}
-   const palette=['#ffd475','#b6e8d8','#f498c7','#b89ae8','#90d5ef'];
-   for(let row=0;row<2;row++)for(let i=0;i<5;i++){
-    const lx=-2.65+i*1.3,ly=row*.55+.43,lz=row*.95-.65;
-    const point=new THREE.Vector3(lx,ly,lz).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position),color=palette[(i+row)%palette.length];
-    puff(color,point.x,point.y,point.z,.36,.49,.36);
-    const face=new THREE.Vector3(lx,ly+.1,lz-.31).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);
-    // Ellipsoid face and eyes face inward toward the track, staying outside play.
-    puff('#fff6e6',face.x,face.y,face.z,.08,.21,.24);
-    for(const eye of [-1,1]){const eyePoint=new THREE.Vector3(lx+eye*.08,ly+.13,lz-.38).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);puff('#615477',eyePoint.x,eyePoint.y,eyePoint.z,.02,.055,.025);}
-    const hand=new THREE.Vector3(lx+.41,ly+.32,lz).applyAxisAngle(new THREE.Vector3(0,1,0),g.rotation.y).add(g.position);puff(color,hand.x,hand.y,hand.z,.14,.16,.14);
-   }
- }
  function pennants(x,y,z,length=13){
    const points=Array.from({length:25},(_,i)=>new THREE.Vector3(x,y-1.2*Math.sin(i/24*Math.PI),z+i/24*length));
    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),32,.025,4,false),'#fff4d9',0,0,0);
@@ -136,10 +109,10 @@ export function buildScenery(c,round){
  if(round===0){
    for(const [index,ratio] of [.14,.46,.72,.94].entries()){
     const z=firstZ+courseLength*ratio,y=trackHeight(z),side=index%2?1:-1;
-    spectatorTerrace(side*23,y-1.4,z,side);pennants(-side*19,y+4.1,z-7,14);
+    pennants(-side*19,y+4.1,z-7,14);
    }
  }else{
-   spectatorTerrace(-27,-1,0,-1);spectatorTerrace(27,-1,0,1);pennants(-23,5,-17,12);pennants(23,5,6,12);
+   pennants(-23,5,-17,12);pennants(23,5,6,12);
  }
  // A toy landscape surrounds every arena, with silhouettes visible above the horizon.
  function tree(x,y,z,size=1,color='#b2eb43'){

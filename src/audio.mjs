@@ -182,6 +182,7 @@ export class PartyAudio{
   if(type==='blockGrab'){this.noise(.1,v*.25,null,750);this.tone(220,270,.1,v*.3,'sine');return;}
   if(type==='blockDrop'){this.tone(150,55,.2,v*.85,'sine');this.noise(.065,v*.3,null,900);return;}
   if(type==='mantle'){this.tone(310,570,.18,v*.3,'sine');this.noise(.08,v*.1,null,950);return;}
+  if(type==='finishPop'){this.tone(560,840,.09,v*.45,'sine');this.tone(1100,680,.14,v*.2,'sine',t+.035);return;}
   if(type==='qualified'){
    [74,78,81,86].forEach((n,i)=>{const at=t+i*.12;if(!this.sample('brass',n,at,.24,v*.8,(i-1.5)*.1,this.effectsBus))this.tone(note(n),note(n),.25,v*.6,'sine',at);});
    [62,66,69].forEach(n=>this.sample('strings',n,t+.4,.55,v*.55,0,this.effectsBus));this.noise(.5,v*.3,t+.08,1900);this.musicDipUntil=t+.9;return;

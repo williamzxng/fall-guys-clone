@@ -81,6 +81,11 @@
 @media(prefers-reduced-motion:reduce){#qualBanner{animation:none}}
 .welcome h1.game-logo{-webkit-text-stroke:0}
 
+/* A fast qualification stamp while the live camera continues into spectating. */
+#qualBanner{top:15%;animation:qualify-pop .2s ease-out}
+#qualBanner strong{font-size:clamp(28px,4vw,48px);padding:10px 30px;border-width:3px;border-radius:20px}
+#qualBanner i{display:none}#qualBanner span{font-size:11px;margin-bottom:5px}
+
 /* Always-open wardrobe: brand and play left, the bean center, choices right. */
 .welcome,.customizing .welcome{display:block;left:5%;top:20%;opacity:1;right:auto;text-align:left}
 .welcome h1.game-logo,.customizing .welcome h1.game-logo{font-size:clamp(58px,6.3vw,100px);letter-spacing:-4px}

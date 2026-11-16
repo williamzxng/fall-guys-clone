@@ -13,7 +13,7 @@ export function buildRaceProps(c,match){
  }
  const base=match.groundAt(0,STACK_ZONE.front).y,depth=STACK_ZONE.back-STACK_ZONE.front;
  const plinth=box('#ab8be5',0,base+STACK_ZONE.height/2,(STACK_ZONE.front+STACK_ZONE.back)/2,STACK_ZONE.halfWidth*2,STACK_ZONE.height,depth);plinth.castShadow=true;
- const upper=box('#d9bcff',0,base+STACK_ZONE.height-.1,(STACK_ZONE.front+STACK_ZONE.back)/2,STACK_ZONE.halfWidth*2-.25,.2,depth-.25);
+ // One continuous top surface. A second coplanar lid caused the striped flicker.
  for(const x of BUILD_LANES){const arrow=mesh(new THREE.PlaneGeometry(1.2,1.2),makeText('↑','#fff9d7',null,512,512),x,base+STACK_ZONE.height+.025,98);arrow.rotation.x=-Math.PI/2;
   const badge=mesh(new THREE.PlaneGeometry(1.6,1.6),makeText('↑','#fff9d7',null,512,512),x,base+2.8,STACK_ZONE.front-.035);badge.rotation.y=Math.PI;
   box('#d5b5f6',x,base+STACK_ZONE.height-.2,STACK_ZONE.front-.03,3.4,.4,.3);

@@ -11,10 +11,16 @@ function profileGeometry(key,points){return accessoryGeometry(key,()=>new THREE.
 function tubeGeometry(key,points,r=.012){return accessoryGeometry(key,()=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,6,false));}
 // Solid rounded fabric silhouettes; detail sits above the shell, never coplanar.
 const capShell=profileGeometry('cap-shell-v10',[[0,0],[.46,0],[.56,.025],[.6,.1],[.6,.23],[.56,.36],[.47,.48],[.34,.56],[.17,.61],[0,.63]]);
+const baseballShell=profileGeometry('baseball-shell-v11',[[0,0],[.45,0],[.54,.02],[.575,.09],[.575,.17],[.545,.27],[.475,.36],[.36,.43],[.2,.48],[0,.495]]);
 const knitShell=profileGeometry('knit-shell-v10',[[0,0],[.46,0],[.58,.04],[.61,.16],[.6,.34],[.55,.52],[.42,.67],[.26,.74],[.1,.76],[0,.76]]);
 const bucketShell=profileGeometry('bucket-shell-v10',[[0,0],[.52,0],[.62,.06],[.62,.2],[.57,.43],[.5,.52],[.33,.57],[0,.58]]);
 const partyShell=profileGeometry('party-shell-v10',[[0,0],[.42,0],[.49,.06],[.49,.14],[.44,.3],[.33,.55],[.2,.8],[.08,1],[0,1.03]]);
-const brimGeometry=accessoryGeometry('cap-brim-v10',()=>{const shape=new THREE.Shape();shape.moveTo(-.47,0);shape.bezierCurveTo(-.66,.17,-.65,.48,-.39,.61);shape.bezierCurveTo(-.14,.72,.14,.72,.39,.61);shape.bezierCurveTo(.65,.48,.66,.17,.47,0);shape.bezierCurveTo(.18,-.11,-.18,-.11,-.47,0);const g=new THREE.ExtrudeGeometry(shape,{depth:.085,bevelEnabled:true,bevelThickness:.045,bevelSize:.045,bevelSegments:4,steps:1,curveSegments:20});g.rotateX(Math.PI/2);return g;});
+const brimGeometry=accessoryGeometry('cap-brim-v11',()=>{
+ const shape=new THREE.Shape();shape.moveTo(-.45,0);shape.bezierCurveTo(-.55,.15,-.49,.34,-.28,.43);shape.bezierCurveTo(-.11,.49,.11,.49,.28,.43);shape.bezierCurveTo(.49,.34,.55,.15,.45,0);shape.bezierCurveTo(.19,-.075,-.19,-.075,-.45,0);
+ const g=new THREE.ExtrudeGeometry(shape,{depth:.035,bevelEnabled:true,bevelThickness:.018,bevelSize:.018,bevelSegments:4,steps:1,curveSegments:24});g.rotateX(Math.PI/2);
+ // A short baseball bill curves over the brow, with softly rolled thin edges.
+ const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,p.getY(i)+.06*(1-(x/.56)**2)-.075*Math.max(0,z/.5));}p.needsUpdate=true;g.computeVertexNormals();return g;
+});
 let textureAnisotropy=1;
 export function configureCharacterTextures(maxAnisotropy=1){
  textureAnisotropy=Math.max(1,Math.min(8,Number.isFinite(maxAnisotropy)?maxAnisotropy:1));
@@ -87,14 +93,18 @@ export function createBean(look,isHero=false){
  const badge=(parent,x,y,z,color=cream)=>{part(parent,softBox(.28,.24,.075,.075),color,x,y,z);const mark=part(parent,softBox(.06,.13,.045,.025),accent,x,y,z+.05);mark.rotation.z=-.3;};
  const paddedBand=(color,y=1.85,r=.56)=>torus(accessory,color,0,y,0,r,.075);
  if(hat==='cap'||hat==='propeller'){
-   // A dense dome, upholstered rim, and a genuinely thick curved bill.
-   part(accessory,capShell,accent,0,1.75,0);paddedBand(look.color,1.84,.55);
-   part(accessory,brimGeometry,accent,0,1.88,.32);badge(accessory,0,2.08,.575);
-   part(accessory,sphere,look.color,0,2.39,0,.12,.075,.12);
+   // A fitted six-panel crown and short curved bill, rather than a wide helmet rim.
+   part(accessory,baseballShell,accent,0,1.76,0);torus(accessory,accent,0,1.81,0,.55,.027);
+   part(accessory,brimGeometry,accent,0,1.84,.3);
+   const seamColor=new THREE.Color(accent).lerp(new THREE.Color(cream),.28).getStyle();
+   for(let i=0;i<6;i++){const a=i*Math.PI/3,points=[[.574,.10],[.574,.17],[.544,.27],[.474,.36],[.359,.43],[.199,.48],[.035,.496]].map(([r,y])=>[Math.sin(a)*r,1.76+y,Math.cos(a)*r]);const seam=part(accessory,tubeGeometry('cap-panel-v11:'+i,points,.007),seamColor,0,0,0);seam.userData.noShadow=true;}
+   part(accessory,softBox(.19,.14,.045,.035),cream,0,2.035,.555);
+   const emblem=part(accessory,softBox(.045,.085,.025,.018),look.color,0,2.035,.588);emblem.rotation.z=-.25;
+   part(accessory,sphere,look.color,0,2.267,0,.085,.045,.085);
    if(hat==='propeller'){
-    part(accessory,softCylinder(.085,.19),cream,0,2.48,0);propeller=new THREE.Group();propeller.position.y=2.59;accessory.add(propeller);
-    for(const side of [-1,1]){const blade=part(propeller,sphere,side>0?'#fa8975':'#7ae5d0',side*.33,0,0,.42,.09,.19);blade.rotation.y=side*.22;}
-    part(propeller,sphere,'#ffe297',0,.045,0,.145,.12,.145);
+    part(accessory,softCylinder(.065,.14),cream,0,2.35,0);propeller=new THREE.Group();propeller.position.y=2.43;accessory.add(propeller);
+    for(const side of [-1,1]){const blade=part(propeller,sphere,side>0?'#fa8975':'#7ae5d0',side*.26,0,0,.31,.065,.15);blade.rotation.y=side*.22;}
+    part(propeller,sphere,'#ffe297',0,.03,0,.105,.08,.105);
    }
  }else if(hat==='beanie'){
    part(accessory,knitShell,accent,0,1.73,0);
@@ -145,10 +155,11 @@ export function createBean(look,isHero=false){
    silhouetteMaterial=new THREE.MeshBasicMaterial({color:'#b6b4c5',transparent:true,opacity:.72,depthTest:false,depthWrite:false});
    for(const source of [body,...arms.flatMap(a=>a.children),...legs.flatMap(l=>l.children)]){const ghost=new THREE.Mesh(source.geometry,silhouetteMaterial);ghost.position.copy(source.position);ghost.scale.copy(source.scale);ghost.renderOrder=20;ghost.visible=false;source.parent.add(ghost);silhouette.push(ghost);}
  }
- pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial){o.castShadow=isHero;o.receiveShadow=true;}});
- face.castShadow=false;faceBorder.castShadow=false;eyes.forEach(eye=>{eye.castShadow=false;});
+ pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial){o.castShadow=isHero&&!o.userData.noShadow;o.receiveShadow=true;}});
+ face.castShadow=false;faceBorder.castShadow=false;eyes.forEach(eye=>eye.traverse(o=>{o.castShadow=false;}));
+ const shadowCasters=[];pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial&&o!==face&&o!==faceBorder&&!eyes.some(eye=>o===eye||o.parent===eye)&&!o.userData.noShadow&&!o.material.transparent)shadowCasters.push(o);});
  if(!isHero)pivot.traverse(o=>{if(o.geometry===sphere)o.geometry=lowSphere;else if(o.geometry===bodyGeometry)o.geometry=lowBody;else if(o.geometry===capGeometry)o.geometry=lowCap;});
- group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,blinkOffset:Math.random()*5};return group;
+ group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,shadowCasters,blinkOffset:Math.random()*5};return group;
 }
 export function disposeBean(bean){
  const d=bean.userData;if(d.disposed)return;d.disposed=true;
