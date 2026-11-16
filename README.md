@@ -31,9 +31,9 @@ The lobby focuses on your bean and Play. Open Customize to use the Color, Patter
 | F | Recenter the camera behind your bean |
 | Escape | Open/close game menu |
 
-1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, three gaps, a moving shuttle, checkpoints, and a finish line. First 30 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
+1. **Jellybean Junction:** 60 → 30. Rotating sweepers, bounce bumpers, four gaps, a moving shuttle, a 23-unit summit, a 13-unit jump down, checkpoints, and a finish line. First 30 finishers advance. At 120 seconds, unfilled places go to the furthest progress.
 2. **Lollipop Loop:** 30 → 15. Accelerating counter-rotating beams with stronger knockback, a shrinking arena from eight seconds, and permanent floor drops from eleven seconds. Each slice flashes and wobbles for 1.8 seconds before falling. A 65-second fallback resolves ties by proximity to the center; five seeded checks finish naturally in about 20–21 seconds.
-3. **Honeycomb Heights:** 15 → 1. Three layers of hex tiles crumble when stepped on. Upper layers eventually collapse to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center.
+3. **Honeycomb Heights:** 15 → 1. Each finalist starts on their own floating pad, five units above an untouched top tile, and hops into three layers of hex tiles that crumble when stepped on. Upper layers eventually collapse to prevent stalemates. At 150 seconds, the highest surviving bean wins, then nearest the center.
 
 Movement follows the visible camera: W runs toward its view direction; A/S/D move relative to that view. Old saved tank preferences are ignored. A stationary dive follows the current camera; a moving dive follows movement. V toggles auto-run, W/S cancels it, and opening a dialog or menu stops it. Mouse right looks right; mouse down looks down. F recenters behind the bean.
 
@@ -41,13 +41,13 @@ Mouse capture is requested when starting/resuming a round; Escape releases it an
 
 Eliminated players can spectate the rest of the show, change the followed bean, or restart. Qualified players spectate until the next round. Opening the menu or switching focus disables your controls, but does not pause the simulation. Browser background throttling may reduce simulation speed in an inactive tab.
 
-The race includes connected ramps rising from 0 to 11 world units, elevated gap crossings, launch pads, moving wrecking balls, and checkpoint respawns at the correct height. Survival has a flat circular floor, one central hub, clear low/high beam heights, and evenly spaced circular spawns. The final retains three collapsing layers. Racing lanes are 26–30 units wide, with beans at 68% of their original size and matching smaller collision radii. The camera starts closer (11.2 units), slightly lower, and frames the player below center. Yellow guard rails, lime hills, rounded trees, pink snow-capped mountains and puffy clouds frame the courses. A gradient sky, atmospheric distance haze, textured racing surfaces, moving foliage and soft directional lighting add depth. A compact tournament path and race progress bar accompany the candy-colored HUD. A white/pink YOU arrow tracks the player; a gray silhouette appears when another bean or scenery hides them.
+The race includes connected ramps rising from 0 to 23 world units across a 282-unit race, elevated gap crossings, launch pads, moving wrecking balls, and checkpoint respawns at the correct height. Survival has a flat circular floor, one central hub, clear low/high beam heights, and evenly spaced circular spawns. The final retains three collapsing layers. Racing lanes are 26–30 units wide, with beans at 68% of their original size and matching smaller collision radii. The camera starts closer (11.2 units), slightly lower, and frames the player below center. Yellow guard rails, lime hills, rounded trees, pink snow-capped mountains and puffy clouds frame the courses. A gradient sky, atmospheric distance haze, textured racing surfaces, moving foliage and soft directional lighting add depth. A minimal round badge and qualification counter accompany the candy-colored HUD. A white/pink arrow tracks the player; a gray silhouette appears when another bean or scenery hides them.
 
 Original synthesized music uses a new 32-bar bubblegum-electro arrangement: soft detuned lead hooks, rubbery bass, warm chord answers, breakbeat drums, toy percussion, a breakdown and a key-lift reprise. It shifts from 132 BPM in the lobby to 148 in play and 160 in the final. Separate music, effects and voice buses feed a peak limiter. Nonverbal bean voices cover running, jumping, diving, impacts, bounces, landing and results. Player reactions take priority, running chatter cannot suppress jump/hit voices, and the music briefly ducks around reactions. Voices work independently of the sound-effects toggle. Nearby voices follow the watched bean during spectating. Sound/voice/music toggles, music volume, mouse sensitivity, and graphics quality are available in Settings.
 
-Platforms and props use rounded boxes, beveled cylinders and softly extruded shapes. Striped inflatable sweepers, stitched edges, air valves, rounded bumpers, windmills, candy arches and icing-capped hills add detail. Shadows are softer and lighter. Bumpers and bars respond with damped spring deformation, and hard landings cause a small physical rebound. Beans have circular capsule cross-sections, smoothed gait and turning, springy landings, smiles, independent blinking, open-mouth airborne expressions and closed eyes on impact.
+Platforms and props use rounded boxes, beveled cylinders and softly extruded shapes. Striped inflatable sweepers, stitched edges, air valves, rounded bumpers, windmills, candy arches and icing-capped hills add detail. Shadows are softer and lighter. Bumpers and bars respond with damped spring deformation, and hard landings cause a small physical rebound. Beans have circular capsule cross-sections, smoothed gait and turning, springy landings, fitted mouth-free and blush-free faces, independent blinking and closed eyes on impact.
 
-Honeycomb tiles retain their full footprint during the 1.05-second warning. They brighten and wobble, then lose collision at release and fall under visual gravity with a tumble and fade. Upper decks remain visible; only tiles directly between camera and bean become translucent. The camera no longer jumps up to an overhead deck, and a compact deck indicator helps with orientation.
+Honeycomb tiles retain their full footprint during the 1.05-second warning. They brighten and wobble, then lose collision at release and fall under visual gravity with a tumble and fade. Upper decks remain visible; only tiles directly between camera and bean become translucent. The camera no longer jumps up to an overhead deck, and separate raised starting pads keep all 15 finalists off the live floor until the countdown ends.
 
 ## Implementation
 
@@ -56,13 +56,14 @@ Honeycomb tiles retain their full footprint during the 1.05-second warning. They
 - `src/characters.mjs`: capsule/sphere rig with shoulder and hip pivots, expressive faces, soft matte patterned skins, matching feet and attached accessories. No external model files or Blender required.
 - `src/soft-shapes.mjs`: reusable rounded-box and cylinder shapes, beveled honeycomb tiles and floor slices.
 - `src/motion.mjs`: smooth warning, tumbling debris and fade curves shared by collapsing platforms.
+- `src/sunshine.mjs`: subtle bloom, saturation grading, tone mapping and antialiasing, with a lower-cost graphics option.
 - `src/scenery.mjs`: ramps rendered from the shared collision profile and animated course scenery.
 - `src/audio.mjs`: gesture-unlocked Web Audio effects and original party music sequencer.
 - `src/controls.mjs`: camera-relative movement, conventional mouse-look, spherical orbit, and browser-panel edge-turning fallback.
 - `src/style.css`, `src/index.html`: responsive lobby, creator, HUD, dialogs, and course previews.
 - `scripts/build.mjs`: copies static source and pinned Three.js modules into `dist/`.
 - `scripts/serve.mjs`: local preview server bound to loopback.
-- `tests/match.test.mjs`: 19 gameplay checks covering full show progression, camera-relative controls, qualification caps, obstacle clearance, permanent floor warnings, faster survival, continuous collapse motion and physical landing bounces.
+- `tests/match.test.mjs`: 22 gameplay checks covering full show progression, camera-relative controls, qualification caps, obstacle clearance, permanent floor warnings, faster survival, continuous collapse motion and physical landing bounces.
 
 ```sh
 npm test
@@ -72,10 +73,16 @@ The static `dist/` directory can be hosted on any static web host. Three.js is b
 
 ## Demo boundaries
 
-Desktop keyboard and mouse with WebGL are required for gameplay; menus adapt to smaller screens. Physics uses soft capsule-style body separation and arcade knockback rather than full skeletal ragdolls. Bots choose race lanes based on crowding and obstacles, predict sweeper crossings, plan safer survival routes and final-tile exits, and have varied reactions and occasional hesitation. Their running speeds do not exceed the player’s. They are locally simulated opponents, not online players. High graphics uses shadows and up to 1.5× pixel density; Performance mode disables shadows and uses 1× density.
+Desktop keyboard and mouse with WebGL are required for gameplay; menus adapt to smaller screens. Physics uses soft capsule-style body separation and arcade knockback, full-body procedural tumbling, flailing limbs and a damped recovery wobble rather than full skeletal ragdolls. Bots choose race lanes based on crowding and obstacles, predict sweeper crossings, plan safer survival routes and final-tile exits, and have varied reactions and occasional hesitation. Their running speeds do not exceed the player’s. They are locally simulated opponents, not online players. High graphics uses shadows and up to 1.5× pixel density; Performance mode disables shadows and bloom and uses 1× density.
 
 The race uses separated candy-carnival zones, sweepers on level platforms, swing supports beyond the lane edges and stage-width checkpoint markings. Lollipop Loop removes intersecting center ramps and duplicate hubs. Honeycomb Heights uses three pastel terraces and honey lanterns. The 60 → 30 → 15 → 1 elimination format is unchanged.
 
 ## Music direction
 
 Reference research used the [official Fall Guys soundtrack](https://jukiokallio.bandcamp.com/album/fall-guys-original-soundtrack) and the [composers’ interview](https://daily.bandcamp.com/features/jukio-kallio-daniel-hagstrom-fall-guys-soundtrack-interview) for broad energy and instrumentation. Bean Bash uses its own synthesized melodies, arrangement and voices, with no sampled recordings.
+
+## Sunny tumble update
+
+Victory now clears the course completely and builds a dedicated podium scene with the winning bean, a dance loop and lightweight fluttering paper confetti. Replay and returning to the creator both rebuild cleanly. Hero patterns render at 1024 pixels and bots at 512, with mipmaps and capped anisotropy. Fitted face patches and more separated accessory surfaces remove overlapping shells. Voices use smooth high-pitched sine glides and gentle vibrato.
+
+Lighting follows the official [Three.js post-processing manual](https://threejs.org/manual/en/post-processing.html) and [color-management guidance](https://threejs.org/manual/en/color-management.html): warm directional sun, cool fill, restrained bloom, mild saturation grading, and a single OutputPass for tone mapping and sRGB conversion.

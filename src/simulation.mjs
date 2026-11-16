@@ -25,16 +25,18 @@ export const ROUND_INFO = [
   {name:'Lollipop Loop', type:'SURVIVAL', subtitle:'A turbo carousel with a disappearing dance floor.', instruction:'Jump the pink beam, stay below the mint beam. Flashing slices drop for good as the sweepers speed up. Last 15 qualify.', goal:'LAST 15 QUALIFY', count:30, target:15, limit:65},
   {name:'Honeycomb Heights', type:'FINAL', subtitle:'Three honeycomb terraces. One golden crown.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
-export const GAPS = [[34,37.5],[72,76],[113,116.5]];
-export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,174]];
+export const RACE_FINISH=282;
+export const RACE_CHECKPOINTS=[40,79,119,169,224,270];
+export const GAPS = [[34,37.5],[72,76],[113,116.5],[218,222]];
+export const TRACKS = [[-15,34],[37.5,72],[76,113],[116.5,218],[222,294]];
 // [start, end, start height, end height, width] shared by collision and rendering.
-export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,65,4,8,26],[65,72,8,8,26],[76,88,8,8,26],[88,102,8,3,30],[102,113,3,3,30],[116.5,128,3,3,30],[128,148,3,11,28],[148,174,11,11,30]];
-export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);return s?s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]):z<76&&z>72?8:z<37.5&&z>34?4:3;}
+export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,65,4,8,26],[65,72,8,8,26],[76,88,8,8,26],[88,102,8,3,30],[102,113,3,3,30],[116.5,128,3,3,30],[128,148,3,11,28],[148,174,11,11,30],[174,204,11,23,28],[204,218,23,23,30],[222,244,10,10,30],[244,268,10,18,28],[268,294,18,18,30]];
+export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(s)return s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]);return PROFILE.findLast(p=>z>p[1])?.[3]??0;}
 export const LAUNCHERS=[{x:-6,z:123,r:1.65},{x:6,z:123,r:1.65}];
 export const PENDULUMS=[{z:96,phase:0}];
 export function pendulumX(time,phase){return Math.sin(time*1.65+phase)*8;}
-export const SWEEPERS = [{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:-6,z:82,length:9.6,speed:-1.9},{x:6,z:82,length:9.6,speed:1.9},{x:0,z:156,length:14,speed:1.65}];
-export const BUMPERS = [{x:-7,z:44,r:1.45},{x:0,z:48,r:1.45},{x:7,z:44,r:1.45},{x:-7,z:106,r:1.45},{x:0,z:105,r:1.45},{x:7,z:106,r:1.45}];
+export const SWEEPERS = [{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:-6,z:82,length:9.6,speed:-1.9},{x:6,z:82,length:9.6,speed:1.9},{x:0,z:156,length:14,speed:1.65},{x:0,z:211,length:10,speed:-1.5},{x:0,z:277,length:14,speed:1.8}];
+export const BUMPERS = [{x:-7,z:44,r:1.45},{x:0,z:48,r:1.45},{x:7,z:44,r:1.45},{x:-7,z:106,r:1.45},{x:0,z:105,r:1.45},{x:7,z:106,r:1.45},{x:-7,z:233,r:1.65},{x:0,z:237,r:1.65},{x:7,z:233,r:1.65}];
 export const SPIN={low:.65,high:2.35,hubRadius:1.1,spawnRadius:9.6};
 export const SPIN_DROP_ORDER=[2,8,5,11,0,6,3,9,1,7,4,10];
 export function spinSectorState(time,sector){const dropAt=11+SPIN_DROP_ORDER.indexOf(sector)*4.5;return {dropAt,life:time<dropAt-1.8?Infinity:dropAt-time,active:time<dropAt,warning:time>=dropAt-1.8&&time<dropAt};}
@@ -61,7 +63,7 @@ export class Match {
   get active(){return this.participants.filter(b=>b.alive&&!b.qualified);}
   emit(type,data={}){this.events.push({type,...data});}
   beginRound(index){
-    this.round=index;this.time=0;this.countdown=3.5;this.phase='intro';this.qualified=[];this.eliminated=[];this.winner=null;this.tiles=[];this.events=[];
+    this.round=index;this.time=0;this.countdown=3.5;this.phase='intro';this.qualified=[];this.eliminated=[];this.winner=null;this.tiles=[];this.startPads=[];this.events=[];
     const ids=this.survivors;
     ids.forEach((id,i)=>{
       const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?SPIN.spawnRadius:3+(i%3)*3.2;
@@ -74,7 +76,11 @@ export class Match {
         if(Math.abs(q+r)>8)continue;
         this.tiles.push({id:this.tiles.length,q,r,x:Math.sqrt(3)*radius*(q+r/2),z:1.5*radius*r,y:8-layer*4,layer,life:Infinity,active:true});
       }
+      // Each finalist gets a separate floating pad directly above a fresh top tile.
+      const available=this.tiles.filter(t=>t.layer===0&&Math.hypot(t.x,t.z)>8&&Math.hypot(t.x,t.z)<15);
+      ids.forEach((id,i)=>{const angle=i/ids.length*Math.PI*2,x=Math.sin(angle)*12,z=Math.cos(angle)*12;available.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));const choice=available.findIndex(t=>this.startPads.every(p=>Math.hypot(p.x-t.x,p.z-t.z)>3.2));const tile=available.splice(choice<0?0:choice,1)[0];this.startPads.push({id,x:tile.x,z:tile.z,y:13,active:true});Object.assign(this.beans[id],{x:tile.x,z:tile.z,y:13,angle:angle+Math.PI});});
     }
+    for(const b of this.participants)Object.assign(b,{reaction:0,reactionDuration:0,reactionKind:'',rollSign:1});
   }
   start(){if(this.phase==='intro')this.phase='countdown';}
   next(){if(this.phase!=='results'||this.round===2)return;this.survivors=[...this.qualified];this.beginRound(this.round+1);}
@@ -92,6 +98,7 @@ export class Match {
       if(!spinSectorState(this.time,sector).active&&Math.hypot(x,z)>3)return null;
       return {y:0};
     }
+    for(const pad of this.startPads)if(pad.active&&pad.y<=oldY+.15&&Math.hypot(x-pad.x,z-pad.z)<1.05)return pad;
     let best=null;
     for(const t of this.tiles){
       if(!t.active||t.y>oldY+0.15)continue;
@@ -105,9 +112,10 @@ export class Match {
   jump(b){if(b.grounded&&b.stun<=0){b.vy=8.1;b.grounded=false;this.emit('jump',{id:b.id});}}
   dive(b,dx,dz){
     if(b.cooldown>0||b.stun>0)return;
-    const len=Math.hypot(dx,dz)||1;b.vx=dx/len*11;b.vz=dz/len*11;b.vy=Math.max(b.vy,b.grounded?4:1.5);b.grounded=false;b.dive=0.5;b.cooldown=1.2;this.emit('dive',{id:b.id});
+    const len=Math.hypot(dx,dz)||1;b.vx=dx/len*11;b.vz=dz/len*11;b.vy=Math.max(b.vy,b.grounded?4:1.5);b.grounded=false;b.dive=0.5;b.cooldown=1.2;this.react(b,'dive',1.08);this.emit('dive',{id:b.id});
   }
-  knock(b,x,z,strength=9){if(b.stun>0.3)return;b.vx=x*strength;b.vz=z*strength;b.vy=5;b.grounded=false;b.stun=0.65;this.emit('bonk',{id:b.id});}
+  react(b,kind,duration,sign=1){if(kind==='hit'&&b.reaction>.35)return;b.reaction=duration;b.reactionDuration=duration;b.reactionKind=kind;b.rollSign=sign;}
+  knock(b,x,z,strength=9){if(b.stun>0.3)return;b.vx=x*strength;b.vz=z*strength;b.vy=5;b.grounded=false;b.stun=0.65;this.react(b,'hit',1.2,Math.sin(b.angle)*x+Math.cos(b.angle)*z>=0?1:-1);this.emit('bonk',{id:b.id});}
   eliminate(b){if(!b.alive||b.qualified)return;b.alive=false;b.eliminatedAt=this.time;this.eliminated.push(b.id);this.emit('eliminated',{id:b.id});}
   qualify(b){if(b.qualified||!b.alive)return;b.qualified=true;this.qualified.push(b.id);this.emit('qualified',{id:b.id,place:this.qualified.length});}
   endRound(){
@@ -132,7 +140,7 @@ export class Match {
           for(const o of crowd)if(o!==b&&o.z>b.z&&o.z-b.z<5)score-=Math.max(0,1.2-Math.abs(o.x-lane))*(1.6-b.bravery*.6);
           if(score>bestScore){bestScore=score;best=lane;}
         }
-        b.target={x:best,z:180};
+        b.target={x:best,z:RACE_FINISH+10};
         if(this.random()<.008)b.hesitate=.12+this.random()*.15;
       }
       const move={x:clamp((b.target.x-b.x)*.8,-.8,.8),z:b.hesitate>0?.25:1};
@@ -174,12 +182,13 @@ export class Match {
   }
   update(dt,input={}){
     dt=Math.min(dt,1/30);
-    if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0){this.phase='playing';this.emit('go');}return;}
+    if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0){this.phase='playing';if(this.round===2){for(const pad of this.startPads)pad.active=false;for(const b of this.participants){b.vy=3.2;b.grounded=false;this.emit('jump',{id:b.id});}}this.emit('go');}return;}
     if(this.phase!=='playing')return;
     this.time+=dt;
     if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>65+tile.layer*30&&tile.life===Infinity)tile.life=1.2;}
     const participants=this.active;
     for(const b of participants){
+      b.reaction=Math.max(0,(b.reaction||0)-dt);
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);b.bounceCooldown=Math.max(0,(b.bounceCooldown||0)-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
       if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive){if(Math.hypot(move.x,move.z)<.1&&Number.isFinite(input.cameraHeading))b.angle=input.cameraHeading;this.dive(b,Math.sin(b.angle),Math.cos(b.angle));}
@@ -196,14 +205,14 @@ export class Match {
       if(this.round===0){
         b.progress=Math.max(b.progress,b.z);
         const previousCheckpoint=b.checkpoint;
-        if(b.grounded){if(b.z>118)b.checkpoint=119;else if(b.z>78)b.checkpoint=79;else if(b.z>39.5)b.checkpoint=40;}
+        if(b.grounded){const checkpoint=RACE_CHECKPOINTS.findLast(z=>b.z>z-.5);if(checkpoint)b.checkpoint=checkpoint;}
         if(b.checkpoint!==previousCheckpoint)this.emit('checkpoint',{id:b.id});
-        if(b.y< -8){b.falls++;b.x=clamp(b.x,-7.5,7.5);b.z=b.checkpoint;b.y=trackHeight(b.z)+2;b.vx=b.vz=b.vy=0;b.stun=0.3;this.emit('respawn',{id:b.id});}
+        if(b.y< -8){b.falls++;b.x=clamp(b.x,-7.5,7.5);b.z=b.checkpoint;b.y=trackHeight(b.z)+2;b.vx=b.vz=b.vy=0;b.stun=0.3;b.reaction=0;this.emit('respawn',{id:b.id});}
         for(const o of BUMPERS){const d=dist(b,o),base=trackHeight(o.z);if(d<o.r+BEAN_RADIUS&&b.y<base+2.2&&b.y>base-1){const nx=(b.x-o.x)/(d||1),nz=(b.z-o.z)/(d||1);b.x=o.x+nx*(o.r+BEAN_RADIUS+.02);b.z=o.z+nz*(o.r+BEAN_RADIUS+.02);this.knock(b,nx,nz,9);}}
         for(const s of SWEEPERS){const a=this.time*s.speed;const lx=Math.cos(a),lz=Math.sin(a);const dx=b.x-s.x,dz=b.z-s.z;const along=dx*lx+dz*lz;const perpendicular=dx*(-lz)+dz*lx;const base=trackHeight(s.z),radius=Math.hypot(dx,dz),clearance=.85+BEAN_RADIUS;if(radius<clearance&&b.y<base+1.25&&b.y+BEAN_HEIGHT>base){b.x=s.x+(radius>.001?dx/radius:1)*clearance;b.z=s.z+(radius>.001?dz/radius:0)*clearance;}if(Math.abs(along)<s.length/2&&Math.abs(perpendicular)<0.72&&b.y<base+0.85&&b.y>base-0.2)this.knock(b,-lz*Math.sign(along)*Math.sign(s.speed),lx*Math.sign(along)*Math.sign(s.speed),10);}
         for(const p of PENDULUMS){const dx=b.x-pendulumX(this.time,p.phase),dz=b.z-p.z,d=Math.hypot(dx,dz),base=trackHeight(p.z);if(d<1.9&&b.y>base-1&&b.y<base+2.8)this.knock(b,dx/(d||1),dz/(d||1),10);}
         if(b.grounded&&LAUNCHERS.some(p=>dist(p,b)<p.r)){b.vy=15;b.vz=Math.max(8,b.vz);b.grounded=false;b.dive=.25;this.emit('launch',{id:b.id});}
-        if(b.z>=164&&b.y>=trackHeight(164)-.2&&this.qualified.length<ROUND_INFO[0].target)this.qualify(b);
+        if(b.z>=RACE_FINISH&&b.y>=trackHeight(RACE_FINISH)-.2&&this.qualified.length<ROUND_INFO[0].target)this.qualify(b);
       }else{
         if(this.round===1){
           const radius=Math.hypot(b.x,b.z);if(radius<SPIN.hubRadius+BEAN_RADIUS){const nx=radius>.01?b.x/radius:1,nz=radius>.01?b.z/radius:0;b.x=nx*(SPIN.hubRadius+BEAN_RADIUS);b.z=nz*(SPIN.hubRadius+BEAN_RADIUS);}

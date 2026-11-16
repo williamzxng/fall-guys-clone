@@ -1,9 +1,10 @@
 import * as THREE from './vendor/three.module.js';
-import { SPIN, spinAngle, spinSectorState, BEAN_SCALE, BEAN_HEIGHT, Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TRACKS, PROFILE, trackHeight, SWEEPERS, BUMPERS } from './simulation.mjs';
+import { SPIN, spinAngle, spinSectorState, BEAN_SCALE, BEAN_HEIGHT, Match, PRESETS, PATTERNS, HATS, ROUND_INFO, TRACKS, PROFILE, RACE_FINISH, trackHeight, SWEEPERS, BUMPERS } from './simulation.mjs';
 import {softBox,softCylinder,softExtrude,honeyGeometry} from './soft-shapes.mjs';
-import {collapsePose,smoothstep} from './motion.mjs';
+import {collapsePose,smoothstep,tumblePose} from './motion.mjs';
+import {createSunshine} from './sunshine.mjs';
 
-import {createBean,disposeBean,animateBeanExtra} from './characters.mjs';
+import {createBean,disposeBean,animateBeanExtra,configureCharacterTextures} from './characters.mjs';
 import {PartyAudio} from './audio.mjs';
 import {buildScenery,skyTexture} from './scenery.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from './controls.mjs';
@@ -20,7 +21,7 @@ if(!/^#[0-9a-f]{6}$/i.test(appearance.color))appearance.color=PRESETS[0].color;
 if(!/^#[0-9a-f]{6}$/i.test(appearance.accent))appearance.accent=PRESETS[0].accent;
 if(!PATTERNS.includes(appearance.pattern))appearance.pattern='solid';
 let preferences={sound:true,voices:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,...load('bean-bash-settings-v2',{})};
-let renderer,scene,camera,world,beanGroup,decor,hero,match=null,menuOpen=false,inLobby=true;
+let renderer,post,scene,camera,world,beanGroup,decor,hero,match=null,menuOpen=false,inLobby=true,victory=false;
 let modelMap=new Map(),tileMeshes=[],spinSectors=[],sweeperMeshes=[],softProps=[],shuttle=null;
 let lastTime=0,accumulator=0,globalTime=0,cameraYaw=0,cameraPitch=0.48,dragging=false,lastPointer={x:0,y:0};
 let spectatorId=0,lastCount=-1,toastUntil=0,resultShown=false,audioContext,musicTimer,lastDialogFocus;
@@ -37,6 +38,9 @@ function cylinder(color,x,y,z,r,h,parent=world){return mesh(softCylinder(r,h),co
 
 function poseBean(model,b,time,dt=1/60){
  const d=model.userData,blend=1-Math.exp(-dt*16),smooth=(a,v)=>a+(v-a)*blend,speed=Math.hypot(b.vx,b.vz);
+ if(!d.tumble){d.tumble=new THREE.Group();const carrier=new THREE.Group();model.add(d.tumble);d.tumble.add(carrier);carrier.position.y=-1;carrier.add(d.pivot);d.tumble.position.y=1;}
+ const reaction=tumblePose(b.reaction,b.reactionDuration,b.reactionKind,b.rollSign);
+ d.tumble.rotation.set(reaction.pitch,0,reaction.roll);d.tumble.position.y=1+reaction.lift;
  if(!d.placed||model.position.distanceToSquared(new THREE.Vector3(b.x,b.y,b.z))>36){model.position.set(b.x,b.y,b.z);d.placed=true;}else model.position.lerp(new THREE.Vector3(b.x,b.y,b.z),1-Math.exp(-dt*24));
  const turn=Math.atan2(Math.sin(b.angle-model.rotation.y),Math.cos(b.angle-model.rotation.y));model.rotation.y+=turn*blend;
  animateBeanExtra(model,time,speed,b,dt);d.run=smooth(d.run||0,Math.min(1,speed/5));d.gait=(d.gait||0)+speed*dt*2.15;const phase=d.gait;
@@ -44,11 +48,12 @@ function poseBean(model,b,time,dt=1/60){
  if(!b.grounded&&d.wasGrounded)d.takeoffAt=time;d.wasGrounded=b.grounded;
  d.spring=d.spring||0;d.springVelocity=(d.springVelocity||0)+(-110*d.spring-13*(d.springVelocity||0))*dt;d.spring+=d.springVelocity*dt;
  const lift=time-(d.takeoffAt??-10),anticipation=lift<.09?1-lift/.09:0;
- d.pivot.rotation.x=smooth(d.pivot.rotation.x,b.dive>0?1.12:b.stun>0?-.28:d.run*.075);
+ d.pivot.rotation.x=smooth(d.pivot.rotation.x,b.reaction>0?0:d.run*.075);
  d.pivot.rotation.z=smooth(d.pivot.rotation.z,b.stun>0?Math.sin(time*12)*b.stun*.24:Math.sin(phase)*.045*d.run-clamp(turn,-.2,.2)*.3);
- d.pivot.position.y=smooth(d.pivot.position.y,b.dive>0?.46:b.grounded?(1-Math.cos(phase*2))*.025*d.run:0);
+ d.pivot.position.y=smooth(d.pivot.position.y,b.reaction>0?0:b.grounded?(1-Math.cos(phase*2))*.025*d.run:0);
  d.arms.forEach((a,i)=>{const wave=Math.sin(phase+i*Math.PI);a.rotation.x=smooth(a.rotation.x,b.dive>0?-1.35:b.grounded?wave*.65*d.run:-.45);a.rotation.z=smooth(a.rotation.z,(i===0?-1:1)*(b.grabbed>0?1.2:b.stun>0?1.05:b.grounded?.2:.7));});
  d.legs.forEach((leg,i)=>leg.rotation.x=smooth(leg.rotation.x,b.dive>0?-.35:b.grounded?Math.sin(phase+i*Math.PI+Math.PI)*.7*d.run:-.25));
+ if(reaction.flail>0){d.arms.forEach((a,i)=>{a.rotation.x=smooth(a.rotation.x,Math.sin(time*15+i*2)*.8*reaction.flail);a.rotation.z=smooth(a.rotation.z,(i?1:-1)*(1+Math.sin(time*11+i)*.25)*reaction.flail);});d.legs.forEach((leg,i)=>leg.rotation.x=smooth(leg.rotation.x,Math.sin(time*13+i*Math.PI)*.8*reaction.flail));}
  const stretch=clamp(1+d.spring+(b.grounded?0:.06)-anticipation*.12,.82,1.13);d.pivot.scale.lerp(new THREE.Vector3(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch)),blend);
  d.shadow.visible=b.grounded;d.shadow.position.y=(b.y-model.position.y)/BEAN_SCALE+.025;
 }
@@ -62,7 +67,7 @@ function addCloud(x,y,z,scale=1){const g=new THREE.Group();world.add(g);g.positi
 function clearWorld(){
   if(world){const owned=new Set();world.traverse(o=>{if(o.userData.ownedMaterial&&!owned.has(o.material)){owned.add(o.material);o.material.map?.dispose();o.material.dispose();}});}
   if(world){const disposed=new Set();for(const child of world.children){if(child===beanGroup){child.traverse(o=>{if(o.userData.shadow)disposeBean(o);});continue;}child.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared&&!Object.values(geometries).includes(o.geometry)&&!disposed.has(o.geometry)){o.geometry.dispose();disposed.add(o.geometry);}if(o.material?.map?.isCanvasTexture&&o.material.type==='MeshBasicMaterial'){o.material.map.dispose();o.material.dispose();}});}scene.remove(world);}
-  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;particles.length=0;
+  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;particles.length=0;confetti=[];
 }
 function buildLobby(){
   if(sunLight){sunLight.position.set(12,22,10);sunLight.target.position.set(0,0,0);}
@@ -95,7 +100,7 @@ function makeArch(z,label,color='#f85ca8'){
 function addSweeper(x,z,length,y=0.65,color='#f675af',hub=true){
   const g=new THREE.Group();g.position.set(x,match?.round===0?trackHeight(z):0,z);world.add(g);
   const bar=mesh(new THREE.CapsuleGeometry(.3,length-.6,6,20),color,0,y,0,1,1,1,g);bar.rotation.z=Math.PI/2;bar.castShadow=true;
-  for(let x=-length/2+1;x<length/2;x+=2.4){const cuff=cylinder('#fff3df',x,y,0,.307,.13,g);cuff.rotation.z=Math.PI/2;}
+  for(let x=-length/2+1;x<length/2;x+=2.4){const cuff=cylinder('#fff3df',x,y,0,.335,.13,g);cuff.rotation.z=Math.PI/2;}
   if(hub){cylinder('#fff5df',0,.5,0,.62,1,g);cylinder('#ffce58',0,1.12,0,.85,.22,g);}
   softProps.push({mesh:bar,x,z,r:length/2,value:0,velocity:0,bar:true});
   sweeperMeshes.push(g);return g;
@@ -104,13 +109,13 @@ function buildCourse(){
   clearWorld();camera.clearViewOffset();camera.fov=62;camera.updateProjectionMatrix();cameraYaw=0;cameraPitch=.27;cameraDistance=11.2;
   const r=match.round;scene.background=skyTexture();scene.fog=new THREE.Fog('#c6eefa',95,290);
   if(r===0){
-    makeArch(-13,'LET’S WOBBLE!','#9070d8');makeArch(165,'FINISH!');
-    for(let z=162;z<165;z+=1.1)for(let x=-14.85;x<15;x+=1.1)box(((Math.round((z-162)/1.1)+Math.round((x+14.85)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.015,z,1.1,.04,1.1);
+    makeArch(-13,'LET’S WOBBLE!','#9070d8');makeArch(RACE_FINISH+1,'FINISH!');
+    for(let z=RACE_FINISH-2;z<RACE_FINISH+1;z+=1.1)for(let x=-14.3;x<14.5;x+=1.1)box(((Math.round((z-RACE_FINISH+2)/1.1)+Math.round((x+14.3)/1.1))%2)?'#fff8e6':'#344e60',x,trackHeight(z)+.045,z,1.08,.04,1.08);
     for(const s of SWEEPERS)addSweeper(s.x,s.z,s.length);
     for(const o of BUMPERS){const y=trackHeight(o.z),g=new THREE.Group();g.position.set(o.x,y,o.z);world.add(g);cylinder('#ffe9a0',0,.2,0,o.r+.17,.4,g);cylinder('#eb62a5',0,1.12,0,o.r,1.85,g);for(let k=0;k<3;k++){const band=mesh(geometries.ring,'#fff4dc',0,.5+k*.55,0,o.r,o.r,o.r,g);band.rotation.x=Math.PI/2;}sphere('#ffb9da',0,1.97,0,o.r,.22,o.r,g);const valve=cylinder('#ffe599',0,.83,-o.r,.12,.12,g);valve.rotation.x=Math.PI/2;softProps.push({mesh:g,x:o.x,z:o.z,r:o.r,value:0,velocity:0});}
     shuttle=box('#ffdc71',0,7.8,74,4.6,.4,4.2);
     for(let i=0;i<14;i++){addCloud((i%2?1:-1)*(20+i%3*5),-4+i%3*2,i*15-10,1.5);}
-    const slime=box('#73cfdc',0,-11,80,250,.4,350);
+    const slime=box('#64d8e8',0,-11,140,250,.4,450);
   }else if(r===1){
     for(let i=0;i<12;i++){
       const shape=new THREE.Shape(),start=i*Math.PI/6+.008,end=(i+1)*Math.PI/6-.008;shape.moveTo(Math.cos(start)*3.12,Math.sin(start)*3.12);for(let j=0;j<=16;j++){const a=start+(end-start)*j/16;shape.lineTo(Math.cos(a)*13.85,Math.sin(a)*13.85);}for(let j=16;j>=0;j--){const a=start+(end-start)*j/16;shape.lineTo(Math.cos(a)*3.12,Math.sin(a)*3.12);}shape.closePath();
@@ -127,20 +132,23 @@ function buildCourse(){
   }else{
     const colors=['#ffd057','#f9a65e','#f5a0b9'];
     for(const tile of match.tiles){const tm=material(colors[tile.layer]).clone();tm.transparent=true;const m=mesh(geometries.hex,tm,tile.x,tile.y,tile.z);m.userData.ownedMaterial=true;tileMeshes.push(m);}
+    for(const pad of match.startPads){const pm=material('#a5f2dd').clone();pm.transparent=true;const m=mesh(geometries.hex,pm,pad.x,pad.y,pad.z);m.userData.ownedMaterial=true;m.userData.finalStartPad=pad;m.castShadow=true;const ring=mesh(geometries.ring,'#fffbe8',0,.065,0,.72,.72,.72,m);ring.rotation.x=Math.PI/2;}
     for(let layer=0;layer<3;layer++){const rim=mesh(new THREE.TorusGeometry(20.3,.18,10,96),colors[layer],0,7.7-layer*4,0);rim.rotation.x=Math.PI/2;for(const side of [-1,1]){const badge=mesh(new THREE.PlaneGeometry(3,1.1),makeText('DECK '+(layer+1),'#fffdf5',colors[layer]),side*21,7-layer*4,0);badge.rotation.y=side*Math.PI/2;}}
     const base=cylinder('#8c72ba',0,-10,0,80,1);
     for(let i=0;i<10;i++)addCloud(Math.sin(i)*25,1,Math.cos(i)*25,1.5);
-    const crown=new THREE.Group();world.add(crown);crown.position.set(0,15,0);crown.name='crown';
+    const crown=new THREE.Group();world.add(crown);crown.position.set(0,17,0);crown.name='crown';
     cylinder('#ffcf56',0,0,0,1.1,.4,crown);
     for(let i=0;i<5;i++){const a=i*Math.PI*2/5;const tip=mesh(new THREE.ConeGeometry(.35,1.2,4),'#ffe08a',Math.sin(a)*.8,.7,Math.cos(a)*.8,1,1,1,crown);sphere('#fff1bf',Math.sin(a)*.8,1.3,Math.cos(a)*.8,.13,.13,.13,crown);}
   }
   scenery=buildScenery({world,mesh,box,sphere,cylinder,material,geometries,makeText},r);
+  world.traverse(o=>{if(o.material?.map)o.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());});
   for(const b of match.participants){const model=createBean(b.look,b.id===0);model.scale.setScalar(BEAN_SCALE);beanGroup.add(model);modelMap.set(b.id,model);poseBean(model,b,0);}
   const p=match.player.alive&&match.survivors.includes(0)?match.player:match.participants[0];spectatorId=p.id;
   // View circular starts from outside the ring so the central hub cannot hide the bean.
   if(r===1)cameraYaw=Math.atan2(p.x,-p.z);
-  lastFootstep=0;autoRun=false;const startCamera=orbitPosition(p,cameraYaw,.27,11.2);camera.position.set(startCamera.x,startCamera.y,startCamera.z);camera.lookAt(p.x,p.y+1.55,p.z);
-  $('#roundNumber').textContent=`ROUND ${r+1} / 3`;$('#matchPath').innerHTML=ROUND_INFO.map((info,i)=>`<span class="${i===r?'current':i<r?'done':''}">${info.count}</span>`).join('<i>›</i>')+'<i>›</i><span>♛</span>';$('.control-hints').classList.remove('faded');$('#roundName').textContent=ROUND_INFO[r].name;$('#roundGoal').textContent=ROUND_INFO[r].goal;
+  if(r===2){cameraPitch=.42;cameraDistance=12.5;}
+  lastFootstep=0;autoRun=false;const startCamera=orbitPosition(p,cameraYaw,cameraPitch,cameraDistance);camera.position.set(startCamera.x,startCamera.y,startCamera.z);camera.lookAt(p.x,p.y+1.55,p.z);
+  $('#roundNumber').textContent=`${r+1} / 3`;$('#matchPath').innerHTML=ROUND_INFO.map((info,i)=>`<span class="${i===r?'current':i<r?'done':''}">${info.count}</span>`).join('<i>›</i>')+'<i>›</i><span>♛</span>';$('.control-hints').classList.remove('faded');$('#roundName').textContent=r===0?'RACE':r===1?'SURVIVE':'FINAL';$('#roundGoal').textContent=ROUND_INFO[r].goal;
   $$('.round-progress i').forEach((e,i)=>e.classList.toggle('on',i<=r));
   $('#scoreLabel').textContent=r===0?'QUALIFIED':r===1?'BEANS LEFT':'FINALISTS';resultShown=false;lastCount=-1;updateHUD();
 }
@@ -168,19 +176,21 @@ function hideDialog(){ $('#dialogBackdrop').classList.add('hidden');$('#dialogBa
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');toastUntil=globalTime+3;}
 function help(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><div class="dialog-eyebrow">THE CONTROLS</div><h2>Ready, set, wobble.</h2><div class="help-grid"><div><kbd>WASD</kbd> Move</div><div><kbd>V</kbd> Auto-run on / off</div><div><kbd>SPACE</kbd> Jump</div><div><kbd>LEFT CLICK</kbd> Dive</div><div><kbd>SHIFT / RMB</kbd> Grab</div><div><kbd>MOUSE</kbd> 360° look</div><div><kbd>ESC</kbd> Game menu</div></div><p>Hold W to run where the camera points. A, S and D move relative to your view; your bean turns automatically. Mouse to look, scroll to zoom. Jump then dive for a longer leap.</p><p class="dialog-note">E and Ctrl also dive. If mouse capture is unavailable, move the cursor to an edge to keep turning. Q / R also rotate the camera. V toggles auto-run; W or S cancels it. F recenters the view.</p><button class="primary-button" data-action="close">GOT IT <span>✓</span></button>`);}
 function settings(){showDialog(`<button class="dialog-close" data-action="close" aria-label="Close">×</button><h2>Settings</h2><label class="setting-row"><span>Sound effects</span><input type="checkbox" id="soundSetting" ${preferences.sound?'checked':''}></label><label class="setting-row"><span>Bean voices</span><input type="checkbox" id="voicesSetting" ${preferences.voices?'checked':''}></label><label class="setting-row"><span>Music</span><input type="checkbox" id="musicSetting" ${preferences.music?'checked':''}></label><label class="setting-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" id="volumeSetting" value="${preferences.musicVolume}"></label><label class="setting-row"><span>Mouse sensitivity</span><input type="range" min="0.3" max="2" step="0.1" id="sensitivitySetting" value="${preferences.sensitivity}"></label><label class="setting-row"><span>Graphics</span><select id="qualitySetting"><option value="high" ${preferences.quality==='high'?'selected':''}>High</option><option value="low" ${preferences.quality==='low'?'selected':''}>Performance</option></select></label><button class="primary-button" data-action="close">DONE <span>✓</span></button>`);}
-function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'A candy-carnival sprint: pinwheels, sprinkle slaloms, a swing bridge, and the final sugar rush.':match.round===1?'Faster beams. A shrinking dance floor. Flashing slices wobble, then drop for good. Keep moving and time your jumps!':'Plan your route across three honeycomb terraces. Tiles crumble behind you. Last bean standing takes the crown.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
+function intro(){const r=ROUND_INFO[match.round];showDialog(`<div class="dialog-eyebrow">ROUND ${match.round+1} · ${r.type}</div><h2>${r.name}</h2><p>${match.round===0?'Climb the candy summit, leap onto the landing deck, and race for the finish.':match.round===1?'Faster beams. A shrinking dance floor. Flashing slices wobble, then drop for good. Keep moving and time your jumps!':'Hop off your starting pad. Keep moving across three crumbling floors. Last bean wins.'}</p><div class="round-rule">${r.goal}</div><button class="primary-button" data-action="start-round">${match.survivors.includes(0)?'LET’S GO':'WATCH ROUND'} <span>↗</span></button>`);}
 
 function startMatch(){
+  victory=false;document.body.classList.remove('victory');
   updateMusic();setCustomize(false);sound('click');updateMusic();hideDialog();accumulator=0;match=new Match({look:appearance,name:$('#beanName').value.trim()||'Wobbly legend'});inLobby=false;menuOpen=false;document.body.classList.add('playing');$('#hud').classList.remove('hidden');$('#spectator').classList.add('hidden');buildCourse();intro();
 }
 function returnLobby(){
+  victory=false;document.body.classList.remove('victory');
   hideDialog();inLobby=true;menuOpen=false;match=null;keys.clear();$('#hud').classList.add('hidden');document.body.classList.remove('playing');buildLobby();window.scrollTo(0,0);
 }
 function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;menuOpen=true;keys.clear();showDialog(`<div class="dialog-eyebrow live-label">● MATCH IS LIVE</div><h2>The show goes on.</h2><p>The other beans keep racing while this menu is open. Your bean stays where you leave it and can still be bumped or eliminated.</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
 function results(){
   if(resultShown)return;menuOpen=false;resultShown=true;const r=match.round;const won=r===2&&match.winner===0;const qualified=match.qualified.includes(0);const played=match.survivors.includes(0);const position=match.qualified.indexOf(0)+1;
   if(qualified)sound(r===2?'win':'qualified');
-  if(r===2)showWinner();
+  if(r===2){showWinner();showDialog(`<div class="result"><div class="dialog-eyebrow">${won?'YOU WON!':'SHOW WINNER'}</div><h2>${escapeHTML(match.beans[match.winner]?.name??'The champion')}</h2><div class="winner-crown" aria-hidden="true">♛</div><button class="primary-button" data-action="restart">PLAY AGAIN <span>↗</span></button><button class="secondary-button" data-action="lobby">My bean</button></div>`);$('#dialogBackdrop').classList.add('finale');return;}
   const title=r===2?(won?'A crown well wobbled!':'What a little legend.'):(qualified?'You made the cut!':played?'A glorious tumble.':'On to the next one.');
   const desc=r===2?(won?'Sixty beans entered. You outwobbled them all.':`${escapeHTML(match.beans[match.winner]?.name??'A very wobbly bean')} takes the crown! Your next good run is just a click away.`):(qualified?`You’re one of ${match.qualified.length} beans heading to ${ROUND_INFO[r+1].name}. Shake it off. There’s more chaos ahead.`:played?'You’re out of this show, but the good times don’t have to stop. Watch the remaining beans or jump into a fresh match.':`${match.qualified.length} beans survived. Let’s see who can go all the way.`);
   showDialog(`<div class="result"><div class="dialog-icon">${r===2?'♛':qualified?'✦':'↯'}</div><div class="dialog-eyebrow">${r===2?'THAT’S A WRAP':qualified?'QUALIFIED!':'ROUND OVER'}</div><h2>${title}</h2><p>${desc}</p><div class="result-stats"><div class="result-stat"><strong>${r===2?'1':match.qualified.length}</strong><small>${r===2?'WINNER':'QUALIFIED'}</small></div><div class="result-stat"><strong>${Math.floor(match.time)}s</strong><small>ROUND TIME</small></div>${r===0&&qualified?`<div class="result-stat"><strong>#${position}</strong><small>YOUR PLACE</small></div>`:''}</div><button class="primary-button" data-action="${r<2?'next-round':'restart'}">${r<2?(qualified?'NEXT ROUND':'KEEP SPECTATING'):'ONE MORE SHOW'} <span>↗</span></button>${!qualified&&r<2?'<button class="secondary-button" data-action="restart">Try again · New match</button>':''}<button class="secondary-button" data-action="lobby">Back to the bean creator</button></div>`);
@@ -189,11 +199,20 @@ function results(){
 let confetti=[];
 function showWinner(){
   const winner=match.beans[match.winner];if(!winner)return;
-  for(const model of modelMap.values())model.visible=false;
-  const podium=cylinder('#fce7a1',winner.x,winner.y-.6,winner.z,2,.8);
-  const model=modelMap.get(winner.id);if(model){model.visible=true;model.position.y=winner.y;model.rotation.y=.3;model.scale.setScalar(1.6);model.userData.pivot.rotation.set(0,0,0);model.userData.pivot.scale.setScalar(1);model.userData.arms.forEach((a,i)=>a.rotation.set(0,0,i?1:-1));model.userData.legs.forEach(l=>l.rotation.set(0,0,0));model.userData.smile.scale.setScalar(1.2);}
-  camera.position.set(winner.x+5,winner.y+5,winner.z+10);camera.lookAt(winner.x+(innerWidth>1000?3:0),winner.y+1.6,winner.z);
-  confetti=[];for(let i=0;i<80;i++){const m=box(['#ff77af','#ffdd69','#a68ce4','#73dccc'][i%4],winner.x+(Math.random()-.5)*14,winner.y+5+Math.random()*8,winner.z+(Math.random()-.5)*10,.12,.25,.05);confetti.push(m);}
+  clearWorld();victory=true;document.body.classList.add('victory');$('#hud').classList.add('hidden');scene.background=new THREE.Color('#6cdef0');scene.fog=new THREE.Fog('#a9edee',24,70);
+  box('#80e4e4',0,-1.08,0,160,.15,160);cylinder('#f9ad49',0,-.66,0,2.9,.66);cylinder('#ffe18a',0,-.27,0,2.74,.2);cylinder('#fff3bd',0,-.13,0,2.55,.08);
+  const podiumRing=mesh(geometries.ring,'#fff9e3',0,-.02,0,2.5,2.5,2.5);podiumRing.rotation.x=Math.PI/2;
+  const model=createBean(winner.look,true);model.scale.setScalar(1.7);model.position.set(0,0,0);model.rotation.y=.35;beanGroup.add(model);modelMap.set(winner.id,model);
+  for(let i=0;i<5;i++){const x=(i%2?1:-1)*(5+i*.65),y=2+i*.85,z=-4-i*.4;sphere(['#ff7dc2','#ffdc6b','#a28aef','#75edc7'][i%4],x,y,z,.8,1,.8);const ribbon=cylinder('#fff0d5',x,y-1.8,z,.018,1.7);ribbon.rotation.z=(i%2?.1:-.1);}
+  for(let i=0;i<3;i++)addCloud(-9+i*9,6+i%2*2,-15,1.4);
+  sunLight.position.set(-7,14,8);sunLight.target.position.set(0,1,0);frameVictory();
+  const paper=new THREE.PlaneGeometry(.12,.28,1,3);const positions=paper.attributes.position;for(let i=0;i<positions.count;i++)positions.setZ(i,Math.sin(positions.getY(i)*12)*.035);paper.computeVertexNormals();
+  for(let i=0;i<140;i++){const mat=new THREE.MeshStandardMaterial({color:['#ff55ae','#ffda48','#8b65ed','#32dcc6','#fff7d9'][i%5],side:THREE.DoubleSide,roughness:.75,transparent:true});const m=mesh(paper,mat,0,0,0);m.userData.ownedMaterial=true;const piece={mesh:m,age:0,life:4+Math.random()*3,phase:Math.random()*6.28,spin:new THREE.Vector3(2+Math.random()*4,1+Math.random()*4,Math.random()*4-2),velocity:new THREE.Vector3()};resetConfetti(piece,true);confetti.push(piece);}
+}
+function frameVictory(){if(!victory)return;camera.clearViewOffset();camera.fov=innerWidth>760?42:50;camera.aspect=innerWidth/innerHeight;camera.position.set(4.6,3.7,10.5);camera.lookAt(0,1.5,0);camera.updateProjectionMatrix();const wide=innerWidth>760;camera.setViewOffset(innerWidth,innerHeight,innerWidth*(wide?.18:0),innerHeight*(wide?-.02:.15),innerWidth,innerHeight);}
+function resetConfetti(p,initial=false){p.age=initial?Math.random()*p.life:0;p.mesh.position.set((Math.random()-.5)*14,initial?3+Math.random()*8:8+Math.random()*3,(Math.random()-.5)*7);p.velocity.set((Math.random()-.5)*2.5,-.6-Math.random(),(Math.random()-.5)*1.5);p.mesh.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);p.mesh.scale.setScalar(.7+Math.random()*.9);}
+function animateVictory(dt){const model=modelMap.get(match.winner);if(model){animateBeanExtra(model,globalTime,0,{grounded:true},dt);const d=model.userData;d.pivot.position.y=.06+Math.max(0,Math.sin(globalTime*3.5))*.1;d.pivot.rotation.z=Math.sin(globalTime*3.5)*.09;d.arms.forEach((a,i)=>a.rotation.set(Math.sin(globalTime*3+i)*.35,0,(i?1:-1)*(1.05+Math.sin(globalTime*5+i)*.18)));d.legs.forEach((l,i)=>l.rotation.x=Math.sin(globalTime*3.5+i*Math.PI)*.15);}
+ for(const p of confetti){p.age+=dt;if(p.age>p.life||p.mesh.position.y<-.9)resetConfetti(p);p.velocity.y=Math.max(-2.6,p.velocity.y-dt*1.3);p.velocity.x*=Math.exp(-dt*.3);p.mesh.position.addScaledVector(p.velocity,dt);p.mesh.position.x+=Math.sin(globalTime*2.8+p.phase)*dt*.65;p.mesh.rotation.x+=p.spin.x*dt;p.mesh.rotation.y+=p.spin.y*dt;p.mesh.rotation.z+=p.spin.z*dt;p.mesh.material.opacity=1-smoothstep((p.age/p.life-.8)/.2);}
 }
 function spectatorTarget(){
   if(match.round===2&&match.phase==='results'&&match.winner!==null)return match.beans[match.winner];
@@ -203,10 +222,10 @@ function spectatorTarget(){
 }
 function nextSpectator(){const a=match.active;if(!a.length)return;const index=a.findIndex(b=>b.id===spectatorId);spectatorId=a[(index+1)%a.length].id;}
 function updateHUD(){
-  if(!match)return;$('.control-hints').classList.toggle('faded',match.time>9);const r=match.round;const count=r===0||match.phase==='results'?match.qualified.length:match.active.length;
+  if(!match||victory)return;$('.control-hints').classList.toggle('faded',match.time>9);const r=match.round;const count=r===0||match.phase==='results'?match.qualified.length:match.active.length;
   if(!match.player.alive||match.player.qualified||!match.survivors.includes(0))autoRun=false;
   $('#scoreValue').innerHTML=r===0?`${count} <span>/ ${ROUND_INFO[r].target}</span>`:`${count} <span>/ ${match.survivors.length}</span>`;
-  $('#autoRun').classList.toggle('hidden',!autoRun);$('#raceProgress').classList.toggle('hidden',r!==0);$('#raceProgressFill').style.width=`${clamp(match.player.progress/164,0,1)*100}%`;
+  $('#autoRun').classList.toggle('hidden',!autoRun);$('#raceProgress').classList.toggle('hidden',r!==0);$('#raceProgressFill').style.width=`${clamp(match.player.progress/RACE_FINISH,0,1)*100}%`;
   const seconds=Math.max(0,Math.ceil(ROUND_INFO[r].limit-match.time));$('#timer').textContent=`${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;
   const arenaState=$('#arenaState');arenaState.classList.toggle('hidden',r===0);if(r===2){const layer=clamp(Math.round((8-spectatorTarget().y)/4)+1,1,3);arenaState.textContent=`DECK ${layer} OF 3 · KEEP MOVING`;}else if(r===1)arenaState.textContent=match.time>9?'FLASHING SLICES WILL DROP':'THE SWEEPERS SPEED UP';
   const spectating=(!match.player.alive||match.player.qualified||!match.survivors.includes(0))&&match.phase!=='results';
@@ -228,7 +247,8 @@ function updateCourse(dt){
     // Only soften tiles actually between the camera and bean; all other upper tiles remain visible.
     let obstructs=false;const dy=camera.position.y-(followed.y+.8);if(t.y>followed.y+1.5&&dy>.01){const along=(t.y-followed.y-.8)/dy;if(along>0&&along<1){const x=followed.x+(camera.position.x-followed.x)*along,z=followed.z+(camera.position.z-followed.z)*along;obstructs=Math.hypot(t.x-x,t.z-z)<2.4;}}
     m.material.opacity=pose.opacity*(obstructs?.16:1);m.material.depthWrite=m.material.opacity>.95;
-  });const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
+  });for(const m of world.children)if(m.userData.finalStartPad){const p=m.userData.finalStartPad,age=match.time;m.visible=p.active||age<1;m.position.y=p.y-(p.active?0:age*age*7);m.rotation.z=p.active?0:age*.4;m.material.opacity=p.active?1:1-smoothstep(age);}
+  const crown=world.getObjectByName('crown');if(crown)crown.rotation.y=globalTime*.6;}
   const target=followed;
   if(!menuOpen&&!document.pointerLockElement&&captureFailed)cameraYaw+=edgeOrbit(lastPointer.x,innerWidth)*dt;
   if(!menuOpen){if(keys.has('KeyQ'))cameraYaw-=dt*1.8;if(keys.has('KeyR'))cameraYaw+=dt*1.8;}
@@ -276,15 +296,15 @@ function frame(ms){
       for(const e of match.events){
        const bean=match.beans[e.id];if(e.id===listener.id||e.type==='go'){sound(e.type,1,0);if(['land','jump','bounce','bonk'].includes(e.type))spawnPuff(listener);}else if(bean&&['bonk','jump','land','bounce','launch','chatter','dive','respawn'].includes(e.type)){const distance=Math.hypot(bean.x-listener.x,bean.y-listener.y,bean.z-listener.z);if(distance<12)sound(e.type,.5*(1-distance/12),e.id);}
        if(bean&&e.type==='bonk')for(const p of softProps)if(Math.hypot(p.x-bean.x,p.z-bean.z)<p.r+1.2)p.velocity+=1.5;
-       if(e.type==='checkpoint'&&e.id===0)toast('Checkpoint!');if(e.type==='qualified'&&e.id===0)toast(`Qualified! #${e.place} — watching the rest of the race.`);if(e.type==='eliminated'&&e.id===0)toast('A glorious tumble! Watch the show or restart from the menu.');if(e.type==='respawn'&&e.id===0)toast('Back on your feet. Checkpoint respawn!');
+       if(e.type==='checkpoint'&&e.id===0)toast('Checkpoint!');if(e.type==='qualified'&&e.id===0)toast(`Qualified · #${e.place}`);if(e.type==='eliminated'&&e.id===0)toast('Eliminated');if(e.type==='respawn'&&e.id===0)toast('Checkpoint');
       }match.events=[];
       if(listener.step<lastFootstep)lastFootstep=0;if(listener.grounded&&listener.step-lastFootstep>.95){sound('step');lastFootstep=listener.step;}updateParticles(dt);updateCourse(dt);
     }
     if(match.phase==='results'&&!resultShown){updateCourse(dt);results();}
-    if(match.phase==='results'&&match.round===2){const winnerModel=modelMap.get(match.winner);if(winnerModel){animateBeanExtra(winnerModel,globalTime,0,{grounded:true},dt);winnerModel.userData.pivot.position.y=.04+Math.sin(globalTime*5)*.04;winnerModel.userData.pivot.rotation.z=Math.sin(globalTime*3)*.04;}for(const c of confetti){c.position.y-=dt*1.4;c.rotation.x+=dt*2;if(c.position.y<match.beans[match.winner].y)c.position.y+=9;}}
+    if(victory)animateVictory(dt);
   }
   if(globalTime>toastUntil)$('#toast').classList.remove('show');
-  renderer.render(scene,camera);
+  post.render();
 }
 function bindEvents(){
   document.addEventListener('pointerdown',()=>{if(!audio.ctx)updateMusic();},{once:true});
@@ -302,7 +322,7 @@ function bindEvents(){
   $('#dialog').addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(!action)return;sound('click');
     if(action==='close')hideDialog();if(action==='start-round'){hideDialog();match.start();captureMouse();}if(action==='resume'){hideDialog();menuOpen=false;captureMouse();}if(action==='lobby')returnLobby();if(action==='restart')startMatch();if(action==='next-round'){hideDialog();match.next();buildCourse();intro();}
   });
-  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='voicesSetting')preferences.voices=e.target.checked;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';}save('bean-bash-settings-v2',preferences);});
+  $('#dialog').addEventListener('change',e=>{if(e.target.id==='volumeSetting'){preferences.musicVolume=+e.target.value;updateMusic();}if(e.target.id==='sensitivitySetting')preferences.sensitivity=+e.target.value;if(e.target.id==='voicesSetting')preferences.voices=e.target.checked;if(e.target.id==='soundSetting')preferences.sound=e.target.checked;if(e.target.id==='musicSetting'){preferences.music=e.target.checked;updateMusic();}if(e.target.id==='qualitySetting'){preferences.quality=e.target.value;renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.shadowMap.enabled=preferences.quality==='high';post.quality(preferences.quality==='high');}save('bean-bash-settings-v2',preferences);});
   document.addEventListener('keydown',e=>{
     if(e.code==='Tab'&&!$('#dialogBackdrop').classList.contains('hidden')){const focusables=[...$('#dialog').querySelectorAll('button,input,select')];const first=focusables[0],last=focusables.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}return;}
     if(e.code==='Escape'){if(inLobby){hideDialog();setCustomize(false);}else if(menuOpen){hideDialog();menuOpen=false;captureMouse();}else pause();return;}
@@ -320,13 +340,14 @@ function bindEvents(){
   document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&match&&!menuOpen&&match.phase==='playing'&&$('#dialogBackdrop').classList.contains('hidden'))pause();});
   renderer.domElement.addEventListener('wheel',e=>{if(inLobby||menuOpen)return;e.preventDefault();cameraDistance=clamp(cameraDistance+e.deltaY*.01,8,22);},{passive:false});
   renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
-  window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);updateLobbyFraming();});window.addEventListener('scroll',updateLobbyFraming,{passive:true});
+  window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);post.resize();updateLobbyFraming();frameVictory();});window.addEventListener('scroll',updateLobbyFraming,{passive:true});
 }
 try{
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(preferences.quality==='high'?Math.min(devicePixelRatio,1.5):1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality==='high';renderer.shadowMap.type=THREE.PCFShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=1;$('#world').appendChild(renderer.domElement);
-  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,450);
-  scene.add(new THREE.HemisphereLight('#f3fbff','#b3a4cf',1.8));const sun=new THREE.DirectionalLight('#fff3df',2);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.normalBias=.035;sun.shadow.bias=-.0002;sun.shadow.radius=4;sun.shadow.intensity=.52;scene.add(sun);scene.add(sun.target);
-  const fill=new THREE.DirectionalLight('#c7e5ff',.6);fill.position.set(-10,8,-10);scene.add(fill);
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.22,420);
+  scene.add(new THREE.HemisphereLight('#d6f4ff','#cfb6df',2.1));const sun=new THREE.DirectionalLight('#fff1cf',3.1);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-22;sun.shadow.camera.right=22;sun.shadow.camera.top=22;sun.shadow.camera.bottom=-22;sun.shadow.normalBias=.018;sun.shadow.bias=-.0002;sun.shadow.radius=3;sun.shadow.intensity=.48;scene.add(sun);scene.add(sun.target);
+  const fill=new THREE.DirectionalLight('#b9ddff',.8);fill.position.set(-10,8,-10);scene.add(fill);
+  configureCharacterTextures(renderer.capabilities.getMaxAnisotropy());post=createSunshine(renderer,scene,camera);post.quality(preferences.quality==='high');
   buildLobby();refreshCreator();bindEvents();$('#loading').classList.add('hidden');requestAnimationFrame(frame);
   // Read-only diagnostics for local QA, without modifying live game outcomes.
   window.beanBash={get snapshot(){return match?{round:match.round+1,phase:match.phase,participants:match.survivors.length,alive:match.active.length,qualified:match.qualified.length,time:match.time,player:{x:match.player.x,y:match.player.y,z:match.player.z,alive:match.player.alive,qualified:match.player.qualified},drawCalls:renderer.info.render.calls}: {phase:'lobby',appearance:{...appearance},drawCalls:renderer.info.render.calls};}};

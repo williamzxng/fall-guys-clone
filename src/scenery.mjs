@@ -1,9 +1,9 @@
 import * as THREE from './vendor/three.module.js';
-import {PROFILE,trackHeight,LAUNCHERS,PENDULUMS,pendulumX} from './simulation.mjs';
+import {PROFILE,RACE_CHECKPOINTS,trackHeight,LAUNCHERS,PENDULUMS,pendulumX} from './simulation.mjs';
 import {softBox} from './soft-shapes.mjs';
 let sky;
 export function skyTexture(){
- if(sky)return sky;const canvas=document.createElement('canvas');canvas.width=16;canvas.height=512;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,0,512);g.addColorStop(0,'#368fe7');g.addColorStop(.45,'#58cff0');g.addColorStop(1,'#ddf9ee');ctx.fillStyle=g;ctx.fillRect(0,0,16,512);sky=new THREE.CanvasTexture(canvas);sky.colorSpace=THREE.SRGBColorSpace;return sky;
+ if(sky)return sky;const canvas=document.createElement('canvas');canvas.width=16;canvas.height=512;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,0,512);g.addColorStop(0,'#28b4ed');g.addColorStop(.45,'#63dff3');g.addColorStop(1,'#d9fff3');ctx.fillStyle=g;ctx.fillRect(0,0,16,512);sky=new THREE.CanvasTexture(canvas);sky.colorSpace=THREE.SRGBColorSpace;return sky;
 }
 export function buildScenery(c,round){
  const {world,mesh,box,sphere,cylinder,material,geometries,makeText}=c;const animated=[];
@@ -22,8 +22,8 @@ export function buildScenery(c,round){
  if(round===0){
   const deckColors=['#45cdd5','#45cdd5','#45cdd5','#ed8fbd','#ed8fbd','#ed8fbd','#45cdd5','#45cdd5','#45cdd5','#f7c85c','#f7c85c','#f7c85c'];
   PROFILE.forEach(([a,b,ya,yb,w],i)=>{
-   const geo=softBox(w,1.1,b-a+.025,.36).clone();geo.userData.shared=false;const vertices=geo.attributes.position;for(let j=0;j<vertices.count;j++)vertices.setY(j,vertices.getY(j)+(yb-ya)/(b-a)*vertices.getZ(j));vertices.needsUpdate=true;geo.computeVertexNormals();
-   const m=mesh(geo,surfaceMaterial(deckColors[i]),0,(ya+yb)/2-.55,(a+b)/2);m.castShadow=true;m.userData.ownedMaterial=true;
+   const geo=softBox(w,1.1,b-a,.36).clone();geo.userData.shared=false;const vertices=geo.attributes.position;for(let j=0;j<vertices.count;j++)vertices.setY(j,vertices.getY(j)+(yb-ya)/(b-a)*vertices.getZ(j));vertices.needsUpdate=true;geo.computeVertexNormals();
+   const m=mesh(geo,surfaceMaterial(deckColors[i]??['#60dbd4','#b28aee','#f48cbd','#67d5e2','#ffd056'][(i-12)%5]),0,(ya+yb)/2-.55,(a+b)/2);m.castShadow=true;m.userData.ownedMaterial=true;
    const distance=Math.hypot(b-a,yb-ya),slope=Math.atan2(yb-ya,b-a);
    // Darker side trim and pale top piping give the inflatable deck a readable edge.
    for(const x of [-w/2+.16,w/2-.16]){beam([x,ya-.67,a+.3],[x,yb-.67,b-.3],.15,'#aa8cd2');beam([x,ya-.12,a+.3],[x,yb-.12,b-.3],.055,'#e9fff1');}
@@ -35,11 +35,11 @@ export function buildScenery(c,round){
    }
    if(i%2===0)for(const x of [-w/2-.4,w/2+.4]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
   });
-  for(const z of [40,79,119]){const y=trackHeight(z);const w=PROFILE.find(p=>z>=p[0]&&z<=p[1])[4];box('#fff5d5',0,y+.025,z,w-.5,.04,.25);flag(-w/2-.6,y,z,'#fc6ca9');flag(w/2+.6,y,z,'#9c76e8');}
+  for(const z of RACE_CHECKPOINTS){const y=trackHeight(z);const w=PROFILE.find(p=>z>=p[0]&&z<=p[1])[4];box('#fff5d5',0,y+.025,z,w-.5,.04,.25);flag(-w/2-.6,y,z,'#fc6ca9');flag(w/2+.6,y,z,'#9c76e8');}
   for(const p of LAUNCHERS){const y=trackHeight(p.z);cylinder('#6c4bb3',p.x,y+.08,p.z,p.r,.16);cylinder('#ef7eb4',p.x,y+.18,p.z,p.r*.85,.12);const pad=mesh(geometries.ring,'#fff4ac',p.x,y+.3,p.z,1.05,1.05,1.05);pad.rotation.x=Math.PI/2;animated.push({kind:'pad',mesh:pad,y:y+.3});for(let k=0;k<3;k++){const arr=box('#fff4c1',p.x,y+.23,p.z+(k-1)*.45,.45,.05,.15);arr.rotation.y=Math.PI/4;}}
   for(const p of PENDULUMS){const y=trackHeight(p.z);beam([-16,y,p.z],[-16,y+10,p.z],.25,'#8c5dd1');beam([16,y,p.z],[16,y+10,p.z],.25,'#8c5dd1');beam([-16,y+10,p.z],[16,y+10,p.z],.35,'#fff1d2');const g=new THREE.Group();world.add(g);g.position.set(0,y+9,p.z);beam([0,0,0],[0,-7.3,0],.08,'#eee6f4',g);const ball=sphere('#fc63a5',0,-7.3,0,1.45,1.45,1.45,g);const belt=mesh(geometries.ring,'#fff3cb',0,-7.3,0,1.44,1.44,1.44,g);belt.rotation.x=Math.PI/2;animated.push({kind:'pendulum',mesh:g,phase:p.phase});}
-  banner(0,trackHeight(40)+5.5,40,'SPRINKLE SLALOM','#d35b9a');banner(0,trackHeight(78)+5.5,78,'SKY BRIDGE','#288c9e');banner(0,trackHeight(128)+5.5,128,'SUGAR RUSH','#bb8740');
-  for(let i=0;i<5;i++)balloon((i%2?1:-1)*43,17+(i%3)*4,i*39-10,['#f986bd','#ffc558','#8c83e8','#6edaca'][i%4],.8);
+  banner(0,trackHeight(40)+5.5,40,'SPRINKLE SLALOM','#d35b9a');banner(0,trackHeight(78)+5.5,78,'SKY BRIDGE','#288c9e');banner(0,trackHeight(128)+5.5,128,'SUGAR RUSH','#bb8740');banner(0,29,204,'CANDY SUMMIT','#8060cb');banner(0,16,242,'ONE LAST CLIMB','#dd64a5');
+  for(let i=0;i<8;i++)balloon((i%2?1:-1)*43,17+(i%3)*4,i*39-10,['#f986bd','#ffc558','#8c83e8','#6edaca'][i%4],.8);
  }else{
   // Freestanding lollipop / honey lanterns sit outside the playable rim.
   for(let i=0;i<6;i++){const a=i*Math.PI/3,r=round===1?23:27,x=Math.sin(a)*r,z=Math.cos(a)*r;
@@ -62,7 +62,7 @@ export function buildScenery(c,round){
  }
  function windmill(x,y,z,size=1){const g=new THREE.Group();g.position.set(x,y,z);g.scale.setScalar(size);world.add(g);cylinder('#f8e8c7',0,2,0,.38,4,g);const wheel=new THREE.Group();wheel.position.set(0,4,0);g.add(wheel);for(let i=0;i<5;i++){const a=i*Math.PI*2/5,petal=sphere(['#ff92bf','#ffe38a','#97dfd2','#bfa4ec','#ffb88e'][i],Math.sin(a)*1.25,Math.cos(a)*1.25,0,.64,1.2,.22,wheel);petal.rotation.z=-a;}sphere('#fff4dc',0,0,.26,.43,.43,.3,wheel);animated.push({kind:'windmill',mesh:wheel});}
  function candyArch(x,y,z,size=1){const points=Array.from({length:25},(_,i)=>{const a=i*Math.PI/24;return new THREE.Vector3(Math.cos(a)*3.4,Math.sin(a)*4,0);}),g=new THREE.Group();g.position.set(x,y,z);g.scale.setScalar(size);world.add(g);mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),40,.48,12,false),'#ffc3d9',0,0,0,1,1,1,g);for(let i=0;i<9;i++){const a=i*Math.PI/8;sphere('#fff2d7',Math.cos(a)*3.4,Math.sin(a)*4,0,.49,.49,.49,g);}}
- const length=round===0?240:120;
+ const length=round===0?340:120;
  for(let i=0;i<10;i++){
    const z=i*length/8-35,side=i%2?1:-1;
    const cx=side*(43+i%3*9),height=16+i%3,ground=(x,zz)=>-12+height*Math.sqrt(Math.max(0,1-(x-cx)**2/(28*28)-(zz-z)**2/(30*30)));

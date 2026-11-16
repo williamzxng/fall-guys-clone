@@ -1,5 +1,12 @@
 export const clamp01=v=>Math.max(0,Math.min(1,v));
 export const smoothstep=v=>{const t=clamp01(v);return t*t*(3-2*t);};
+// One full body roll blends into a damped, planted get-up wobble.
+export function tumblePose(remaining,duration,kind='hit',sign=1){
+ if(remaining<=0||duration<=0)return {pitch:0,roll:0,lift:0,flail:0};
+ const u=clamp01(1-remaining/duration),rolling=clamp01(u/.72),recovery=clamp01((u-.72)/.28);
+ const turn=2*Math.PI*smoothstep(rolling),wobble=Math.sin(recovery*Math.PI*3)*(1-recovery)*.22;
+ return {pitch:sign*turn+(rolling===1?wobble:0),roll:kind==='hit'?Math.sin(turn)*.48*sign+wobble:Math.sin(turn)*.13,lift:-(Math.sin(turn)**2)*.22,flail:1-smoothstep((u-.7)/.3)};
+}
 // A platform remains full sized until release. Falling debris has no collision.
 export function collapsePose(life,seed=0){
  if(!Number.isFinite(life))return {y:0,tiltX:0,tiltZ:0,flash:0,opacity:1,visible:true};

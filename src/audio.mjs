@@ -2,17 +2,17 @@
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,Number.isFinite(n)?n:a));
 const note=n=>440*2**((n-69)/12);
 const VOICES={
- jump:{duration:.29,pitch:[.86,1.48,1.13],vowel:[540,1500],priority:2},
- bonk:{duration:.33,pitch:[1.04,.62,.74],vowel:[480,1050],priority:3},
- bounce:{duration:.42,pitch:[.8,1.8,1.12],vowel:[650,1650],priority:3,syllables:2},
- land:{duration:.19,pitch:[.88,.7,.76],vowel:[430,1150],priority:1},
- dive:{duration:.35,pitch:[1.36,1.08,.72],vowel:[390,1200],priority:2},
- launch:{duration:.55,pitch:[.9,2.05,1.55],vowel:[700,1850],priority:3,syllables:2},
- respawn:{duration:.43,pitch:[.72,1.3,1],vowel:[620,1450],priority:2,syllables:2},
- chatter:{duration:.16,pitch:[.98,1.19,1.02],vowel:[550,1350],priority:0},
- qualified:{duration:.56,pitch:[1.1,1.65,1.35],vowel:[720,1800],priority:3,syllables:3},
- win:{duration:.7,pitch:[1.18,1.8,1.45],vowel:[780,1950],priority:3,syllables:3},
- eliminated:{duration:.55,pitch:[1.3,.8,.58],vowel:[430,1000],priority:3},
+ jump:{duration:.27,pitch:[.9,1.38,1.15],priority:2},
+ bonk:{duration:.29,pitch:[1.1,.78,.92],priority:3},
+ bounce:{duration:.38,pitch:[.85,1.6,1.1],priority:3,syllables:2},
+ land:{duration:.18,pitch:[1,.86,.94],priority:1},
+ dive:{duration:.32,pitch:[1.2,1.04,.82],priority:2},
+ launch:{duration:.5,pitch:[.95,1.85,1.4],priority:3,syllables:2},
+ respawn:{duration:.42,pitch:[.88,1.35,1.08],priority:2,syllables:2},
+ chatter:{duration:.17,pitch:[1,1.16,1.05],priority:0},
+ qualified:{duration:.54,pitch:[1.1,1.55,1.25],priority:3,syllables:3},
+ win:{duration:.68,pitch:[1.12,1.65,1.35],priority:3,syllables:3},
+ eliminated:{duration:.48,pitch:[1.25,.92,.82],priority:3},
 };
 
 export class PartyAudio{
@@ -82,23 +82,30 @@ export class PartyAudio{
   if(!player&&(t-this.lastBotVoice<.1||this.activeVoices.size>=7))return;
   const previous=this.activeVoices.get(id);if(previous&&previous.until>t){
    if(spec.priority<previous.priority&&spec.priority===0)return;
-   previous.gain.gain.cancelScheduledValues(t);previous.gain.gain.setTargetAtTime(.0001,t,.008);
+   if(previous.gain.gain.cancelAndHoldAtTime)previous.gain.gain.cancelAndHoldAtTime(t);else previous.gain.gain.cancelScheduledValues(t);
+   previous.gain.gain.setTargetAtTime(.0001,t,.012);
   }
   this.recent.set(key,t);if(spec.priority>0)this.recent.set(`reaction:${id}`,t);if(!player)this.lastBotVoice=t;
   if(player&&spec.priority>0){this.musicDipUntil=t+spec.duration+.08;this.updateMix();}
-  const base=245+((id*67+29)%115),duration=spec.duration,osc=c.createOscillator(),body=c.createOscillator(),gain=c.createGain(),pan=c.createStereoPanner();gain.gain.value=.0001;
-  osc.type='sawtooth';body.type='triangle';const nodes=[osc,body,gain,pan];
-  for(const o of [osc,body]){o.frequency.setValueAtTime(base*spec.pitch[0],t);o.frequency.exponentialRampToValueAtTime(base*spec.pitch[1],t+duration*.48);o.frequency.exponentialRampToValueAtTime(base*spec.pitch[2],t+duration);}
-  for(const [hz,weight] of [[spec.vowel[0],.78],[spec.vowel[1],.5],[2700,.13]]){
-   const f=c.createBiquadFilter(),g=c.createGain();f.type='bandpass';f.Q.value=2;f.frequency.setValueAtTime(hz*.82,t);f.frequency.linearRampToValueAtTime(hz*1.16,t+duration*.45);f.frequency.linearRampToValueAtTime(hz,t+duration);g.gain.value=weight;osc.connect(f);f.connect(g);g.connect(gain);nodes.push(f,g);
+  // Smooth whistle-like voices: a rounded fundamental, a quiet harmonic, and
+  // a little breath-shaped vibrato. No buzzy waveforms or crushed samples.
+  const base=570+((id*31+47)%180),duration=spec.duration,osc=c.createOscillator(),harmonic=c.createOscillator(),harmonicGain=c.createGain(),filter=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner();
+  const vibrato=c.createOscillator(),vibratoDepth=c.createGain(),nodes=[osc,harmonic,harmonicGain,filter,gain,pan,vibrato,vibratoDepth];
+  osc.type=harmonic.type=vibrato.type='sine';harmonicGain.gain.value=.12;filter.type='lowpass';filter.frequency.value=3400;filter.Q.value=.35;
+  for(const [o,multiple] of [[osc,1],[harmonic,2]]){
+   o.frequency.setValueAtTime(base*multiple*spec.pitch[0],t);
+   o.frequency.exponentialRampToValueAtTime(base*multiple*spec.pitch[1],t+duration*.43);
+   o.frequency.exponentialRampToValueAtTime(base*multiple*spec.pitch[2],t+duration);
+   vibratoDepth.connect(o.detune);
   }
-  const dry=c.createGain();dry.gain.value=.22;body.connect(dry);dry.connect(gain);nodes.push(dry);
-  const peak=clamp(volume,0,1)*.68*(type==='chatter'?.45:type==='land'?.7:1),syllables=spec.syllables??1;
+  vibrato.frequency.value=6.5+(id%5)*.27;vibratoDepth.gain.setValueAtTime(0,t);vibratoDepth.gain.linearRampToValueAtTime(9,t+Math.min(.09,duration*.35));vibratoDepth.gain.linearRampToValueAtTime(3,t+duration);
+  vibrato.connect(vibratoDepth);osc.connect(filter);harmonic.connect(harmonicGain);harmonicGain.connect(filter);filter.connect(gain);
+  const peak=clamp(volume,0,1)*.32*(type==='chatter'?.45:type==='land'?.7:1),syllables=spec.syllables??1;
   gain.gain.setValueAtTime(.0001,t);
-  for(let s=0;s<syllables;s++){const at=t+s*duration/syllables,len=duration/syllables;gain.gain.exponentialRampToValueAtTime(Math.max(.0001,peak*(s===0?1:.72)),at+Math.min(.024,len*.2));gain.gain.exponentialRampToValueAtTime(.0001,at+len*.94);}
+  for(let s=0;s<syllables;s++){const at=t+s*duration/syllables,len=duration/syllables;gain.gain.exponentialRampToValueAtTime(Math.max(.0001,peak*(s===0?1:.78)),at+Math.min(.025,len*.22));gain.gain.exponentialRampToValueAtTime(.0001,at+len*.97);}
   pan.pan.value=player?0:((id%9)-4)/6;gain.connect(pan);pan.connect(this.voiceBus);
   const record={gain,until:t+duration,priority:spec.priority};this.activeVoices.set(id,record);
-  osc.start(t);body.start(t);osc.stop(t+duration+.025);body.stop(t+duration+.025);
+  for(const source of [osc,harmonic,vibrato]){source.start(t);source.stop(t+duration+.025);}
   osc.onended=()=>{nodes.forEach(n=>n.disconnect());if(this.activeVoices.get(id)===record)this.activeVoices.delete(id);};
  }
  play(type,volume=1,id=0){

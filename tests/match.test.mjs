@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,spinSectorState } from '../src/simulation.mjs';
-import {collapsePose} from '../src/motion.mjs';
+import { Match,ROUND_INFO,RACE_FINISH,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,spinSectorState } from '../src/simulation.mjs';
+import {collapsePose,tumblePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
@@ -17,7 +17,7 @@ function runRound(m,autoplay=false){
 test('a complete 60-bean show produces 30, 15, then one winner',()=>{
   const m=new Match({seed:123});assert.equal(m.beans.length,60);assert.equal(m.participants.length,60);
   runRound(m,true);assert.equal(m.qualified.length,30);assert.equal(new Set(m.qualified).size,30);
-  assert.ok(m.beans.filter(b=>b.z>=164).length>=30,'bots physically cross the finish line instead of relying on timeout qualification');
+  assert.ok(m.beans.filter(b=>b.z>=RACE_FINISH).length>=30,'bots physically cross the finish line instead of relying on timeout qualification');
   m.next();assert.equal(m.participants.length,30);runRound(m,true);assert.equal(m.qualified.length,15);
   m.next();assert.equal(m.participants.length,15);runRound(m,true);assert.equal(m.qualified.length,1);assert.equal(m.qualified[0],m.winner);
 });
@@ -101,7 +101,7 @@ test('rotating race obstacles stay on flat platforms and clear other obstacles',
  for(let i=0;i<SWEEPERS.length;i++)for(let j=i+1;j<SWEEPERS.length;j++)assert.ok(Math.hypot(SWEEPERS[i].x-SWEEPERS[j].x,SWEEPERS[i].z-SWEEPERS[j].z)>(SWEEPERS[i].length+SWEEPERS[j].length)/2);
 });
 test('competitive bots finish naturally across multiple seeds without faster running than the player',()=>{
- for(const seed of [14,203,2026]){const m=new Match({seed});assert.ok(m.beans.every(b=>b.speed<=6.7));runRound(m);assert.equal(m.qualified.length,30);assert.ok(m.beans.filter(b=>b.z>=164).length>=30);assert.ok(m.time<85,'the qualifying field races rather than waiting for a timeout');}
+ for(const seed of [14,203,2026]){const m=new Match({seed});assert.ok(m.beans.every(b=>b.speed<=6.7));runRound(m);assert.equal(m.qualified.length,30);assert.ok(m.beans.filter(b=>b.z>=RACE_FINISH).length>=30);assert.ok(m.time<110,'the qualifying field races rather than waiting for a timeout');}
 });
 test('solid sweeper hubs keep beans outside the visible post',()=>{
  const m=new Match({seed:19});m.survivors=[0];m.phase='playing';const s=SWEEPERS[0],b=m.player;b.x=s.x;b.z=s.z;b.y=trackHeight(s.z);m.update(1/60);assert.ok(Math.hypot(b.x-s.x,b.z-s.z)>=.85+BEAN_RADIUS-.001);
@@ -119,4 +119,24 @@ test('collapse warnings preserve the platform, then debris falls continuously an
 });
 test('hard landings produce a small physical rebound with an audible bounce event',()=>{
  const m=new Match({seed:5});m.survivors=[0];m.phase='playing';const b=m.player;b.x=0;b.z=5;b.y=.06;b.vy=-13;b.grounded=false;m.update(1/60);assert.ok(b.vy>0&&b.vy<=2.5);assert.equal(b.grounded,false);assert.ok(m.events.some(e=>e.type==='bounce'&&e.id===0));
+});
+
+test('finalists launch from individual pads above untouched upper honeycombs',()=>{
+ const m=new Match({seed:28});m.survivors=m.survivors.slice(0,15);m.beginRound(2);
+ assert.equal(m.startPads.length,15);assert.equal(new Set(m.startPads.map(p=>`${p.x},${p.z}`)).size,15);
+ for(const b of m.participants){assert.equal(b.y,13);assert.equal(m.floorAt(b.x,b.z,b.y).y,13);assert.equal(m.floorAt(b.x,b.z,8).y,8);for(const o of m.participants)if(o.id!==b.id)assert.ok(Math.hypot(o.x-b.x,o.z-b.z)>2.8);}
+ assert.ok(m.tiles.every(t=>t.life===Infinity));m.start();for(let i=0;i<215;i++)m.update(1/60);
+ assert.equal(m.phase,'playing');assert.ok(m.startPads.every(p=>!p.active));assert.ok(m.participants.every(b=>b.y>12&&!b.grounded));assert.ok(m.tiles.every(t=>t.life===Infinity));
+});
+test('hit and dive reactions roll fully, recover upright, and release movement',()=>{
+ const m=new Match({seed:44});m.survivors=[0];m.phase='playing';const b=m.player;b.x=9;b.z=2;
+ m.knock(b,0,1);assert.equal(b.reactionKind,'hit');assert.ok(b.reaction>1);assert.ok(b.vz>0);
+ const halfway=tumblePose(.6,1.2,'hit',1),ending=tumblePose(.00001,1.2,'hit',1);assert.ok(Math.abs(halfway.pitch)>Math.PI);assert.ok(Math.abs(Math.sin(ending.pitch))<.001);assert.equal(tumblePose(0,1.2).flail,0);
+ for(let i=0;i<100;i++)m.update(1/60,{z:1});assert.equal(b.reaction,0);assert.equal(b.stun,0);assert.ok(b.vz>6);
+ m.dive(b,0,1);assert.equal(b.reactionKind,'dive');assert.ok(b.reaction>1);
+});
+test('the summit drops onto a lower landing deck without checkpoint teleportation',()=>{
+ assert.ok(RACE_FINISH>270);assert.equal(trackHeight(211),23);assert.equal(trackHeight(224),10);
+ const m=new Match({seed:5});m.survivors=[0];m.phase='playing';const b=m.player;b.x=-11;b.z=216.6;b.y=23;b.vz=6.7;m.update(1/60,{z:1,jump:true});
+ for(let i=0;i<135;i++)m.update(1/60,{z:1});assert.ok(b.z>222);assert.equal(b.falls,0);assert.equal(b.y,10);assert.equal(b.grounded,true);assert.equal(b.checkpoint,224);
 });
