@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS } from '../src/simulation.mjs';
+import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS,spinSectorState } from '../src/simulation.mjs';
+import {collapsePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
@@ -104,4 +105,18 @@ test('competitive bots finish naturally across multiple seeds without faster run
 });
 test('solid sweeper hubs keep beans outside the visible post',()=>{
  const m=new Match({seed:19});m.survivors=[0];m.phase='playing';const s=SWEEPERS[0],b=m.player;b.x=s.x;b.z=s.z;b.y=trackHeight(s.z);m.update(1/60);assert.ok(Math.hypot(b.x-s.x,b.z-s.z)>=.85+BEAN_RADIUS-.001);
+});
+test('survival warns before permanent floor drops and resolves without a timeout',()=>{
+ const sector=2,angle=(sector+.5)*Math.PI/6,m=new Match({seed:40});m.survivors=m.survivors.slice(0,30);m.beginRound(1);
+ m.time=9.5;assert.equal(spinSectorState(m.time,sector).warning,true);assert.ok(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8));
+ m.time=11.01;assert.equal(spinSectorState(m.time,sector).active,false);assert.equal(m.floorAt(Math.cos(angle)*8,Math.sin(angle)*8),null);
+ m.time=50;assert.equal(m.floorAt(Math.cos(angle)*4,Math.sin(angle)*4),null,'dropped slices do not suddenly reappear');
+ for(const seed of [12,40,77,123,777]){const show=new Match({seed});show.survivors=show.survivors.slice(0,30);show.beginRound(1);runRound(show);assert.equal(show.qualified.length,15);assert.ok(show.time>12&&show.time<35,'survival creates a quick, playable elimination round');}
+});
+test('collapse warnings preserve the platform, then debris falls continuously and fades',()=>{
+ const resting=collapsePose(Infinity),warning=collapsePose(.3),release=collapsePose(0),falling=collapsePose(-.2),gone=collapsePose(-1.2);
+ assert.equal(resting.y,0);assert.equal(warning.opacity,1);assert.equal(warning.visible,true);assert.ok(Math.abs(warning.y)<.08);assert.ok(Math.abs(release.y-collapsePose(.0001).y)<.02);assert.ok(falling.y<release.y);assert.equal(falling.visible,true);assert.equal(gone.visible,false);
+});
+test('hard landings produce a small physical rebound with an audible bounce event',()=>{
+ const m=new Match({seed:5});m.survivors=[0];m.phase='playing';const b=m.player;b.x=0;b.z=5;b.y=.06;b.vy=-13;b.grounded=false;m.update(1/60);assert.ok(b.vy>0&&b.vy<=2.5);assert.equal(b.grounded,false);assert.ok(m.events.some(e=>e.type==='bounce'&&e.id===0));
 });

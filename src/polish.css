@@ -38,3 +38,5 @@
 #dialogBackdrop.live-menu{backdrop-filter:none;background:#28334e20;justify-items:end;padding-right:4%}
 #dialogBackdrop.live-menu #dialog{max-width:360px;background:#fffdf8f2}
 @media(max-width:700px){#dialogBackdrop.live-menu{justify-items:center;padding:18px}#dialogBackdrop.live-menu #dialog{max-width:360px}}
+#arenaState {display:block;margin-top:7px;padding-top:6px;border-top:1px solid #ffffff50;font-size:8px;line-height:1.3;letter-spacing:1px;opacity:.9}
+#arenaState.hidden {display:none}

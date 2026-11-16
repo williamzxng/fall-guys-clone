@@ -1,13 +1,12 @@
 import * as THREE from './vendor/three.module.js';
+import {softCylinder} from './soft-shapes.mjs';
 const sphere=new THREE.SphereGeometry(1,24,16),cylinder=new THREE.CylinderGeometry(1,1,1,32),ring=new THREE.TorusGeometry(1,.08,10,36);
 const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,12,32);
-const lowBody=new THREE.CapsuleGeometry(.57,.68,5,16),lowSphere=new THREE.SphereGeometry(1,12,10),lowCap=new THREE.SphereGeometry(1,16,8,0,Math.PI*2,0,Math.PI/2);
-for(const geometry of [bodyGeometry,lowBody]){const p=geometry.attributes.position;for(let i=0;i<p.count;i++){const fullness=1+.07*Math.cos((p.getY(i)+.3)*2);p.setX(i,p.getX(i)*fullness);p.setZ(i,p.getZ(i)*fullness);}p.needsUpdate=true;geometry.computeVertexNormals();}
+const lowBody=new THREE.CapsuleGeometry(.57,.68,8,20),lowSphere=new THREE.SphereGeometry(1,16,12),lowCap=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);
 const capGeometry=new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2);
 const cone=new THREE.ConeGeometry(1,1,24);const cache=new Map(),patterns=new Map();
-const tones=new THREE.DataTexture(new Uint8Array([95,95,95,255,160,160,160,255,215,215,215,255,255,255,255,255]),4,1,THREE.RGBAFormat);tones.minFilter=tones.magFilter=THREE.LinearFilter;tones.needsUpdate=true;
-function mat(color){if(!cache.has(color))cache.set(color,new THREE.MeshToonMaterial({color,gradientMap:tones}));return cache.get(color);}
-function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
+function mat(color){if(!cache.has(color))cache.set(color,new THREE.MeshStandardMaterial({color,roughness:.85}));return cache.get(color);}
+function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){if(geo===cylinder){geo=softCylinder(sx,sy);sz=sz/sx;sx=sy=1;}const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
 function star(c,x,y,size){c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?size*.43:size;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}c.closePath();c.fill();}
 function skin(look){
  const key=[look.color,look.accent,look.pattern].join();if(patterns.has(key))return patterns.get(key);
@@ -26,19 +25,22 @@ function skin(look){
  case 'sprinkles':for(let i=0;i<105;i++){c.save();c.translate(i*83%256,i*47%256);c.rotate(i*1.9);c.fillStyle=[look.accent,'#fff2ce','#f9a6d1'][i%3];c.fillRect(-2,-5,4,10);c.restore();}break;
  case 'belly':c.beginPath();c.ellipse(128,168,110,80,0,0,Math.PI*2);c.fill();break;
  }
- const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshToonMaterial({map,gradientMap:tones});patterns.set(key,m);return m;
+ const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshStandardMaterial({map,roughness:.85});patterns.set(key,m);return m;
 }
 export function createBean(look,isHero=false){
  // A small hierarchy: torso -> face/hat socket, shoulder pivots, hip pivots.
  const group=new THREE.Group(),pivot=new THREE.Group();group.add(pivot);
- const body=part(pivot,bodyGeometry,skin(look),0,1.15,0,1,1,.92);
+ const body=part(pivot,bodyGeometry,skin(look),0,1.15,0,1,1,1.05);
  const outlineColor=new THREE.Color(look.color).multiplyScalar(.48);const outlineMat=new THREE.MeshBasicMaterial({color:outlineColor,side:THREE.BackSide});
- const outline=part(pivot,isHero?bodyGeometry:lowBody,outlineMat,0,1.15,0,1.025,1.018,.943);
+ const outline=part(pivot,isHero?bodyGeometry:lowBody,outlineMat,0,1.15,0,1.012,1.01,1.062);
  const head=new THREE.Group();pivot.add(head);
- part(head,sphere,look.accent,0,1.45,.463,.418,.382,.094);
- const face=part(head,sphere,'#fffdf5',0,1.45,.475,.395,.36,.1);
+ part(head,sphere,look.accent,0,1.45,.534,.418,.382,.105);
+ const face=part(head,sphere,'#fffdf5',0,1.45,.548,.395,.36,.105);
  const eyes=[];
- for(const sign of [-1,1]){eyes.push(part(head,sphere,'#25263d',sign*.14,1.48,.566,.049,.105,.022));if(isHero)part(head,sphere,'#ffffff',sign*.14-.011,1.515,.585,.013,.018,.006);}
+ for(const sign of [-1,1]){const eye=part(head,sphere,'#25263d',sign*.14,1.49,.647,.052,.102,.025);eyes.push(eye);if(isHero)part(eye,sphere,'#ffffff',-.2,.32,.84,.23,.16,.22);part(head,sphere,'#f5b8c0',sign*.26,1.355,.625,.045,.021,.012);}
+ const smileCurve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.075,1.34,.654),new THREE.Vector3(0,1.275,.672),new THREE.Vector3(.075,1.34,.654));
+ const smile=part(head,new THREE.TubeGeometry(smileCurve,12,.012,6,false),'#55415b',0,0,0);
+ const mouth=part(head,sphere,'#55415b',0,1.325,.662,.045,.06,.017);mouth.visible=false;
  const arms=[],legs=[],feet=[];
  for(const sign of [-1,1]){
    const arm=new THREE.Group();arm.position.set(sign*.52,1.36,0);pivot.add(arm);
@@ -51,7 +53,7 @@ export function createBean(look,isHero=false){
    feet.push(part(leg,sphere,look.color,0,-.25,.12,.215,.15,.29));
  }
  // Accessories share the head transform and sit into the top of the capsule.
- const accessory=new THREE.Group();accessory.position.y=-.12;head.add(accessory);let propeller=null;
+ const accessory=new THREE.Group();accessory.position.y=-.12;accessory.scale.z=1.05;head.add(accessory);let propeller=null;
  const hat=look.hat||'none',accent=look.accent;
  if(hat==='cap'){
    part(accessory,capGeometry,accent,0,1.86,0,.63,.43,.58);part(accessory,sphere,accent,0,1.87,.48,.58,.06,.46);
@@ -78,7 +80,7 @@ export function createBean(look,isHero=false){
    part(accessory,ring,'#34324f',0,1.54,0,.68,.63,.6);
    for(const sign of [-1,1]){part(accessory,sphere,'#34324f',sign*.64,1.52,0,.16,.28,.28);part(accessory,sphere,accent,sign*.74,1.52,0,.08,.21,.21);}
  }else if(hat==='bucket'){
-   part(accessory,new THREE.CylinderGeometry(.46,.62,.4,24),accent,0,2.01,0);part(accessory,cylinder,accent,0,1.83,0,.75,.08,.7);
+   part(accessory,softCylinder(.57,.4),accent,0,2.01,0);part(accessory,cylinder,accent,0,1.83,0,.75,.08,.7);
    const seam=part(accessory,ring,'#fff4db',0,1.91,0,.6,.6,.56);seam.rotation.x=Math.PI/2;
  }else if(hat==='bow'){
    for(const side of [-1,1]){const bow=part(accessory,sphere,accent,side*.23,2.08,.2,.3,.21,.13);bow.rotation.z=side*.35;}
@@ -102,7 +104,12 @@ export function createBean(look,isHero=false){
  }
  pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial){o.castShadow=isHero&&o!==outline;o.receiveShadow=o!==outline;}});
  if(!isHero)pivot.traverse(o=>{if(o.geometry===sphere)o.geometry=lowSphere;else if(o.geometry===bodyGeometry)o.geometry=lowBody;else if(o.geometry===capGeometry)o.geometry=lowCap;});
- group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,outlineMat};return group;
+ group.userData={pivot,head,arms,legs,feet,eyes,smile,mouth,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,outlineMat,blinkOffset:Math.random()*5};return group;
 }
-export function disposeBean(bean){const d=bean.userData;d.shadow.geometry.dispose();d.shadow.material.map.dispose();d.shadow.material.dispose();d.silhouetteMaterial?.dispose();d.outlineMat.dispose();}
-export function animateBeanExtra(model,time,speed=0){const d=model.userData;for(const eye of d.eyes)eye.scale.y=((time%4.7)<.11?.022:.105);if(d.propeller)d.propeller.rotation.y=time*(6+speed);}
+export function disposeBean(bean){const d=bean.userData;d.smile.geometry.dispose();d.shadow.geometry.dispose();d.shadow.material.map.dispose();d.shadow.material.dispose();d.silhouetteMaterial?.dispose();d.outlineMat.dispose();}
+export function animateBeanExtra(model,time,speed=0,state={},dt=1/60){
+ const d=model.userData,blend=1-Math.exp(-dt*28),blink=(time+d.blinkOffset)%4.3,shut=state.stun>0||blink<.13,air=state.grounded===false;
+ d.eyes.forEach((eye,i)=>{const target=shut?.016:air?.12:.102;eye.scale.y+=(target-eye.scale.y)*blend;eye.rotation.z+=((state.stun>0?(i?-.2:.2):0)-eye.rotation.z)*blend;});
+ d.mouth.visible=air||state.stun>0;d.smile.visible=!d.mouth.visible;d.mouth.scale.y+=( (state.stun>0?.035:state.vy< -3?.085:.055)-d.mouth.scale.y)*blend;
+ if(d.propeller)d.propeller.rotation.y=time*(6+speed);
+}

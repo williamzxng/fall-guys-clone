@@ -22,7 +22,7 @@ export const HATS=['none','cap','beanie','crown','flower','propeller','party','h
 export const BEAN_SCALE=.68,BEAN_RADIUS=.39,BEAN_HEIGHT=1.4;
 export const ROUND_INFO = [
   {name:'Jellybean Junction', type:'RACE', subtitle:'A candy-carnival dash through three sweet zones.', instruction:'Race to the finish! The first 30 beans qualify. Falls send you to a checkpoint.', goal:'FIRST 30 QUALIFY', count:60, target:30, limit:120},
-  {name:'Lollipop Loop', type:'SURVIVAL', subtitle:'One lollipop carousel. Keep your feet moving.', instruction:'Jump the pink sweepers and stay on the floor. Tiles disappear as the arena shrinks. Last 15 qualify.', goal:'LAST 15 QUALIFY', count:30, target:15, limit:100},
+  {name:'Lollipop Loop', type:'SURVIVAL', subtitle:'A turbo carousel with a disappearing dance floor.', instruction:'Jump the pink beam, stay below the mint beam. Flashing slices drop for good as the sweepers speed up. Last 15 qualify.', goal:'LAST 15 QUALIFY', count:30, target:15, limit:65},
   {name:'Honeycomb Heights', type:'FINAL', subtitle:'Three honeycomb terraces. One golden crown.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
 export const GAPS = [[34,37.5],[72,76],[113,116.5]];
@@ -36,7 +36,9 @@ export function pendulumX(time,phase){return Math.sin(time*1.65+phase)*8;}
 export const SWEEPERS = [{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:-6,z:82,length:9.6,speed:-1.9},{x:6,z:82,length:9.6,speed:1.9},{x:0,z:156,length:14,speed:1.65}];
 export const BUMPERS = [{x:-7,z:44,r:1.45},{x:0,z:48,r:1.45},{x:7,z:44,r:1.45},{x:-7,z:106,r:1.45},{x:0,z:105,r:1.45},{x:7,z:106,r:1.45}];
 export const SPIN={low:.65,high:2.35,hubRadius:1.1,spawnRadius:9.6};
-export function spinAngle(time){return time*(1.05+time*.008);}
+export const SPIN_DROP_ORDER=[2,8,5,11,0,6,3,9,1,7,4,10];
+export function spinSectorState(time,sector){const dropAt=11+SPIN_DROP_ORDER.indexOf(sector)*4.5;return {dropAt,life:time<dropAt-1.8?Infinity:dropAt-time,active:time<dropAt,warning:time>=dropAt-1.8&&time<dropAt};}
+export function spinAngle(time){return time*(1.3+time*.018);}
 export function rng(seed=42){return ()=>{seed|=0;seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296;};}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -64,7 +66,7 @@ export class Match {
     ids.forEach((id,i)=>{
       const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?SPIN.spawnRadius:3+(i%3)*3.2;
       const slot=i===0?4:i===4?0:i;
-      Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:index===1?angle+Math.PI/2:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,target:null,think:0,hesitate:0,voiceStep:0,progress:0,falls:0,eliminatedAt:0});
+      Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:index===1?angle+Math.PI/2:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,bounceCooldown:0,target:null,think:0,hesitate:0,voiceStep:0,progress:0,falls:0,eliminatedAt:0});
     });
     if(index===2){
       const radius=1.32;
@@ -87,8 +89,7 @@ export class Match {
       const radius=this.spinRadius();
       if(Math.hypot(x,z)>radius)return null;
       const sector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));
-      const gone=this.spinMissingSector();
-      if(gone>=0&&sector===gone&&Math.hypot(x,z)>3)return null;
+      if(!spinSectorState(this.time,sector).active&&Math.hypot(x,z)>3)return null;
       return {y:0};
     }
     let best=null;
@@ -99,8 +100,8 @@ export class Match {
     }
     return best;
   }
-  spinRadius(){return Math.max(3.6,14-Math.max(0,this.time-25)*0.1);}
-  spinMissingSector(){return this.time<30?-1:Math.floor((this.time-30)/7)%12;}
+  spinRadius(){return Math.max(5.5,14-Math.max(0,this.time-8)*.18);}
+  spinMissingSector(){return this.time<11?-1:SPIN_DROP_ORDER[Math.min(11,Math.floor((this.time-11)/4.5))];}
   jump(b){if(b.grounded&&b.stun<=0){b.vy=8.1;b.grounded=false;this.emit('jump',{id:b.id});}}
   dive(b,dx,dz){
     if(b.cooldown>0||b.stun>0)return;
@@ -148,7 +149,7 @@ export class Match {
       if(b.think<=0||!b.target||!this.floorAt(b.target.x,b.target.z)){
         b.think=.2+(1-b.skill)*.5;let best=null,score=-Infinity;
         for(const turn of [.35,.7,-.35,-.7,1.1]){const a=angle+turn*b.orbitDirection,x=Math.sin(a)*safeRadius,z=Math.cos(a)*safeRadius;if(!this.floorAt(x,z))continue;
-          const nextSector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));const dangerous=this.time>28&&nextSector===Math.floor((this.time+1-30)/7)%12;
+          const nextSector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));const dangerous=!spinSectorState(this.time+1.7,nextSector).active;
           const occupied=crowd.filter(o=>o!==b&&Math.hypot(o.x-x,o.z-z)<2).length;
           const value=-Math.abs(turn)*.4-occupied*.7-(dangerous?10:0)+this.random()*.3;if(value>score){score=value;best={x,z};}}
         b.target=best??{x:Math.sin(angle+Math.PI/2)*3,z:Math.cos(angle+Math.PI/2)*3};
@@ -179,7 +180,7 @@ export class Match {
     if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>65+tile.layer*30&&tile.life===Infinity)tile.life=1.2;}
     const participants=this.active;
     for(const b of participants){
-      b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);
+      b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);b.bounceCooldown=Math.max(0,(b.bounceCooldown||0)-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
       if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive){if(Math.hypot(move.x,move.z)<.1&&Number.isFinite(input.cameraHeading))b.angle=input.cameraHeading;this.dive(b,Math.sin(b.angle),Math.cos(b.angle));}
         if(input.grab&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
@@ -189,7 +190,7 @@ export class Match {
       if(len>0.1&&!(b.id===0&&Number.isFinite(input.heading)))b.angle=Math.atan2(move.x,move.z);
       const oldY=b.y,wasGrounded=b.grounded,impactSpeed=b.vy;b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
       const floor=this.floorAt(b.x,b.z,oldY);
-      if(floor&&b.vy<=0&&((b.y<=floor.y&&oldY>=floor.y-0.15)||(wasGrounded&&Math.abs(oldY-floor.y)<0.55))){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=0.9;this.emit('crumble',{id:b.id});}}
+      if(floor&&b.vy<=0&&((b.y<=floor.y&&oldY>=floor.y-0.15)||(wasGrounded&&Math.abs(oldY-floor.y)<0.55))){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=1.05;this.emit('crumble',{id:b.id});}if(!wasGrounded&&impactSpeed< -11&&b.bounceCooldown<=0){b.vy=Math.min(2.5,-impactSpeed*.16);b.grounded=false;b.bounceCooldown=.45;this.emit('bounce',{id:b.id,force:-impactSpeed});}}
       b.step+=Math.hypot(b.vx,b.vz)*dt;
       if(b.grounded&&b.step-(b.voiceStep||0)>3.8){b.voiceStep=b.step;this.emit('chatter',{id:b.id});}
       if(this.round===0){
@@ -207,7 +208,7 @@ export class Match {
         if(this.round===1){
           const radius=Math.hypot(b.x,b.z);if(radius<SPIN.hubRadius+BEAN_RADIUS){const nx=radius>.01?b.x/radius:1,nz=radius>.01?b.z/radius:0;b.x=nx*(SPIN.hubRadius+BEAN_RADIUS);b.z=nz*(SPIN.hubRadius+BEAN_RADIUS);}
           const a=spinAngle(this.time);
-          for(const [angle,direction,height] of [[a,1,SPIN.low],[-a*0.72+1,-1,SPIN.high]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<15&&Math.abs(d)<0.68&&b.y<height+.2&&b.y+BEAN_HEIGHT>height)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,5.6);}
+          for(const [angle,direction,height] of [[a,1,SPIN.low],[-a*0.72+1,-1,SPIN.high]]){const lx=Math.cos(angle),lz=Math.sin(angle);const along=b.x*lx+b.z*lz,d=b.x*(-lz)+b.z*lx;if(Math.abs(along)<14&&Math.abs(d)<0.72&&b.y<height+.22&&b.y+BEAN_HEIGHT>height)this.knock(b,-lz*Math.sign(along)*direction,lx*Math.sign(along)*direction,Math.min(11,8+this.time*.065));}
         }
         if(b.y< -8){this.eliminate(b);if(this.active.length<=ROUND_INFO[this.round].target)break;}
       }
