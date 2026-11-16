@@ -61,12 +61,13 @@ export function toyBotInput(match,b){
  const front=p.z-BLOCK_SIZE/2;
  if(!p.docked){
   // Queue behind the block, spread hands across its broad face, then walk it to the wall.
-  const offset=((b.id%3)-1)*.72,targetX=p.x+offset;
+  const offset=b.style?.pushOffset??((b.id%3)-1)*.72,targetX=p.x+offset;
   if(Math.abs(b.x-targetX)>.45&&b.z>front-.8)return steer(b,targetX,front-1.2);
   return {...steer(b,targetX,p.z),grab:true};
  }
- if(b.y>=p.y+BLOCK_HEIGHT-.1){if(b.grounded&&b.z>p.z-.55)match.jump(b);return steer(b,p.x,96);}
- if(Math.abs(b.x-p.x)>.65&&b.z<front-.3)return steer(b,p.x,Math.min(b.z,front-.9));
+ const climbX=p.x+(b.style?.pushOffset??0)*.65;
+ if(b.y>=p.y+BLOCK_HEIGHT-.1){if(b.grounded&&b.z>p.z-.55)match.jump(b);return steer(b,climbX,96);}
+ if(Math.abs(b.x-climbX)>.65&&b.z<front-.3)return steer(b,climbX,Math.min(b.z,front-.9));
  if(b.grounded&&b.z>front-1.25)match.jump(b);
- return steer(b,p.x,p.z+.35);
+ return steer(b,climbX,p.z+.35);
 }

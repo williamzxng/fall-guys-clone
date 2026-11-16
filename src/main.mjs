@@ -9,6 +9,7 @@ import {buildArenaProps} from './arena-props.mjs';
 import {courseShot,TOUR_DURATION} from './course-shots.mjs';
 import {createSunshine} from './sunshine.mjs';
 import {checkerGeometry} from './checkerboard.mjs';
+import {lobbyBackdrop} from './lobby-backdrop.mjs';
 
 import {createBean,disposeBean,animateBeanExtra,configureCharacterTextures} from './characters.mjs';
 import {PartyAudio} from './audio.mjs';
@@ -81,25 +82,23 @@ function clearWorld(){
 }
 function buildLobby(){
   if(sunLight){sunLight.position.set(12,22,10);sunLight.target.position.set(0,0,0);}
-  clearWorld();scene.background=new THREE.Color('#bce9f6');scene.fog=new THREE.Fog('#bce9f6',22,60);
-  cylinder('#acdcca',0,-.7,0,3.2,.65);cylinder('#f5ffec',0,-.32,0,3.05,.2);cylinder('#d5edce',0,-.19,0,2.9,.07);
-  const rim=mesh(geometries.ring,'#fffdf1',0,-.11,0,2.8,2.8,2.8);rim.rotation.x=Math.PI/2;
+  clearWorld();scene.background=lobbyBackdrop();scene.fog=null;
+  cylinder('#9561da',0,-.48,0,2.35,.5);cylinder('#cb9cfa',0,-.2,0,2.3,.16);
   hero=createBean(appearance,true);hero.scale.setScalar(1.75);hero.position.y=-.11;beanGroup.add(hero);
   decor=new THREE.Group();world.add(decor);
-  const ring=mesh(geometries.ring,'#f3b9d3',-3.9,1.3,-1,1.1,1.1,1.1,decor);ring.rotation.set(.3,.5,.5);
-  const ring2=mesh(geometries.ring,'#ffd977',3.2,3.6,-1,.5,.5,.5,decor);ring2.rotation.y=.7;
-  const ball=sphere('#ad99dc',3.5,.4,1,.38,.38,.38,decor);
-  const cube=box('#ff9877',-2.7,3.1,-1,.35,.35,.35,decor);cube.rotation.set(.5,.2,.6);
-  for(let i=0;i<9;i++){const color=['#f2aaca','#ffe2a1','#97c7b7'][i%3];const conf=box(color,Math.sin(i*3.1)*4,1+Math.cos(i)*2,-1-i%3,.11,.22,.08,decor);conf.rotation.set(i,i*.5,i*.2);}
-  const ground=box('#addbeb',0,-1.08,0,200,.1,200);ground.receiveShadow=true;
+  const starShape=new THREE.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5,r=i%2?.25:.47;i?starShape.lineTo(Math.sin(a)*r,Math.cos(a)*r):starShape.moveTo(0,r);}starShape.closePath();
+  const star=mesh(softExtrude(starShape,.3,.09),'#ffd857',-2.45,4.65,-1,1,1,1,decor);star.rotation.set(Math.PI/2,.1,-.25);
+  const candy=mesh(new THREE.CapsuleGeometry(.16,.35,5,18),'#f8a2e9',2.55,4.3,-1,1,1,1,decor);candy.rotation.z=-.65;
+  const candy2=mesh(new THREE.CapsuleGeometry(.18,.25,5,18),'#c59af5',-2.5,.1,1,1,1,1,decor);candy2.rotation.z=.7;
+  const shadowMaterial=new THREE.ShadowMaterial({opacity:.3});const ground=mesh(new THREE.PlaneGeometry(200,200),shadowMaterial,0,-.74,0);ground.rotation.x=-Math.PI/2;ground.userData.ownedMaterial=true;
   camera.position.set(5.7,4.6,10.6);camera.lookAt(0,1.3,0);camera.fov=37;camera.updateProjectionMatrix();
   updateLobbyFraming();
 }
 function updateLobbyFraming(){
  if(!inLobby)return;const w=innerWidth,h=innerHeight;camera.clearViewOffset();
  camera.fov=w<=700?THREE.MathUtils.radToDeg(2*Math.atan(h/1000)):44;camera.updateProjectionMatrix();
- const centerX=w<=700?w*.28:w*.48;
- const centerY=w<=700?Math.min(h*.48,380):h*.48;
+ const centerX=w<=700?w*.25:w*.53;
+ const centerY=w<=700?Math.min(h*.65,550):h*.54;
  camera.setViewOffset(w,h,w/2-centerX,h/2-centerY,w,h);
 }
 function addChecks(width,height,x,y,z,parent=world){

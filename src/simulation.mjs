@@ -1,6 +1,7 @@
 import {POP_BUMPERS,popBumperState,hexKind,HEX_LIFE,hexDeadline,carouselAngle} from './round-rules.mjs';
 import {makeRaceToys,toyFloor,grabBlock,updateBlocks,collideRaceToys,toyBotInput} from './race-toys.mjs';
 import {tryMantle,updateMantle} from './mantle.mjs';
+import {botStyle} from './bot-style.mjs';
 // Deterministic, renderer-independent game rules. All contestants use the same physics.
 export const PRESETS = [
   {name:'Bubblegum', color:'#f85ca8', accent:'#ffd657'},
@@ -57,7 +58,7 @@ export class Match {
       look:i===0?{hat:'none',...look}:{...PRESETS[Math.floor(this.random()*PRESETS.length)],pattern:PATTERNS[Math.floor(this.random()*PATTERNS.length)],hat:HATS[Math.floor(this.random()*HATS.length)]},
       skill:0.74+this.random()*0.24,speed:6.05+this.random()*.65,bravery:this.random(),lane:(this.random()-.5)*18,orbitDirection:this.random()<.5?-1:1,alive:true,qualified:false,
       x:0,y:0,z:0,vx:0,vy:0,vz:0,angle:0,grounded:true,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,
-      target:null,think:0,step:0,progress:0,falls:0,eliminatedAt:0,
+      style:botStyle(rng((seed^Math.imul(i+1,0x9e3779b1))>>>0)),target:null,think:0,step:0,progress:0,falls:0,eliminatedAt:0,
     }));
     this.survivors=this.beans.map(b=>b.id); this.beginRound(0);
   }
@@ -84,6 +85,7 @@ export class Match {
       ids.forEach((id,i)=>{const angle=i/ids.length*Math.PI*2,x=Math.sin(angle)*12,z=Math.cos(angle)*12;available.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));const choice=available.findIndex(t=>this.startPads.every(p=>Math.hypot(p.x-t.x,p.z-t.z)>3.2));const tile=available.splice(choice<0?0:choice,1)[0];this.startPads.push({id,x:tile.x,z:tile.z,y:13,active:true});Object.assign(this.beans[id],{x:tile.x,z:tile.z,y:13,angle:angle+Math.PI});});
     }
     for(const b of this.participants)Object.assign(b,{pushLane:null,pushing:0,reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,pickupCooldown:0,buildDone:false,buildBlock:null,buildBase:null,climbBase:null,mantle:null,mantleCooldown:0,bodyCooldown:0,impactCooldown:0,bump:0});
+    for(const b of this.participants)Object.assign(b,{startDelay:b.style.startDelay,steerX:0,chosenDoor:null,roamUntil:0,holdUntil:0,orbitRadius:5+b.bravery*4});
     if(index===0)Object.assign(this,makeRaceToys(this.random,trackHeight));
   }
   start(){if(this.phase==='intro')this.phase='countdown';}
@@ -130,26 +132,41 @@ export class Match {
   }
   botInput(b,dt){
     b.think-=dt;b.hesitate=Math.max(0,(b.hesitate||0)-dt);
-    const crowd=this.active,lookAhead=.24+(1-b.skill)*.16;
+    const style=b.style,crowd=this.active,lookAhead=.18+style.reaction*.35;
+    if(b.startDelay>0){b.startDelay-=dt;return {x:0,z:0};}
     const beamDistance=(s,time,x,z)=>{const a=time*s.speed;return {across:Math.abs((x-s.x)*-Math.sin(a)+(z-s.z)*Math.cos(a)),along:Math.abs((x-s.x)*Math.cos(a)+(z-s.z)*Math.sin(a))};};
     if(this.round===0){
       const toyMove=toyBotInput(this,b);if(toyMove)return toyMove;
       if(b.think<=0){
-        b.think=.18+(1-b.skill)*.45;
+        b.think=style.reaction*(.85+this.random()*.3);
         let best=b.x,bestScore=-Infinity;
-        for(const lane of [-10,-7,-4,0,4,7,10]){
-          let score=-Math.abs(lane-b.x)*.28-Math.abs(lane-b.lane)*.06+this.random()*.55;
+        const preferred=clamp(b.lane+Math.sin(this.time*style.drift+style.phase)*1.6,-11,11);
+        const options=[preferred,preferred-3,preferred+3,b.x,b.x-style.spacing*1.5,b.x+style.spacing*1.5,b.target?.x??preferred];
+        for(const option of options){const lane=clamp(option,-11.5,11.5);
+          let score=-Math.abs(lane-b.x)*.045-Math.abs(lane-preferred)*.24-Math.abs(lane-(b.target?.x??b.x))*.035+this.random()*.22;
           for(const o of BUMPERS)if(o.z>b.z-1&&o.z-b.z<10)score-=Math.max(0,3.1-Math.abs(o.x-lane))*3;
           for(const p of PENDULUMS)if(p.z>b.z&&p.z-b.z<9)score-=Math.max(0,2.6-Math.abs(pendulumX(this.time+(p.z-b.z)/b.speed,p.phase)-lane))*2;
-          for(const o of crowd)if(o!==b&&o.z>b.z&&o.z-b.z<5)score-=Math.max(0,1.2-Math.abs(o.x-lane))*(1.6-b.bravery*.6);
+          for(const o of crowd)if(o!==b&&o.z>b.z-.4&&o.z-b.z<6)score-=Math.max(0,style.spacing-Math.abs(o.x+o.vx*.25-lane))*(1.7-b.bravery*.5);
           if(score>bestScore){bestScore=score;best=lane;}
         }
         const nextDoor=this.doors.find(d=>d.z>b.z-.5&&d.z-b.z<14);
-        if(nextDoor){const choices=this.doors.filter(d=>d.row===nextDoor.row&&(d.broken||!d.revealed));choices.sort((a,c)=>(Math.abs(a.x-b.x)+(a.broken?-3:0))-(Math.abs(c.x-b.x)+(c.broken?-3:0)));if(choices[0])best=choices[0].x;}
+        if(nextDoor){
+          const choices=this.doors.filter(d=>d.row===nextDoor.row&&(d.broken||!d.revealed));
+          const scoreDoor=d=>Math.abs(d.x-b.x)*.2+Math.abs(d.x-b.lane)*.065+(d.broken?-1.8:0)+(d.id===b.chosenDoor?-.65:0)+crowd.filter(o=>o!==b&&o.z<d.z+1&&o.z>b.z-2&&Math.abs(o.x-d.x)<2.6).length*(.3+style.patience*.2);
+          choices.sort((a,c)=>scoreDoor(a)-scoreDoor(c));if(choices[0]){b.chosenDoor=choices[0].id;best=clamp(choices[0].x+style.doorOffset,-12.3,12.3);}
+        }else b.chosenDoor=null;
         b.target={x:best,z:RACE_FINISH+10};
-        if(this.random()<.008)b.hesitate=.12+this.random()*.15;
+        if(!nextDoor&&GAPS.every(([a,end])=>b.z>end+1||a-b.z>8)&&this.random()<.025*style.patience)b.hesitate=.15+this.random()*.22;
       }
-      const move={x:clamp((b.target.x-b.x)*.8,-.8,.8),z:b.hesitate>0?.25:1};
+      let steering=clamp((b.target.x-b.x)*.55,-.8,.8),pace=style.pace;
+      // Anticipate a slower runner and pass on a consistent side before contact.
+      const passingRoom=!this.doors.some(d=>Math.abs(d.z-b.z)<5)&&GAPS.every(([a,end])=>b.z>end+1||a-b.z>6);
+      if(passingRoom)for(const o of crowd){const dz=o.z-b.z,dx=o.x-b.x;if(o===b||dz<.3||dz>4.5||Math.abs(dx)>style.spacing||Math.abs(o.y-b.y)>1.5||o.vz>b.speed-.1)continue;
+        const side=Math.abs(b.x)>10?-Math.sign(b.x):Math.abs(dx)>.3?-Math.sign(dx):style.side;
+        steering+=side*.48*(1-dz/5)*(1-Math.abs(dx)/style.spacing);if(dz<1.6)pace=Math.min(pace,.82);
+      }
+      b.steerX+=(clamp(steering,-.9,.9)-b.steerX)*(1-Math.exp(-dt*7));
+      const move={x:b.steerX,z:b.hesitate>0?.4:pace};
       const gap=GAPS.find(([start])=>start>b.z&&start-b.z<1.45);
       const hazard=SWEEPERS.some(s=>{const d=beamDistance(s,this.time+lookAhead,b.x+b.vx*lookAhead,b.z+b.vz*lookAhead);return d.across<.9&&d.along<s.length/2&&Math.abs(trackHeight(s.z)-b.y)<.2;});
       if(b.grounded&&b.stun<=0&&(gap||hazard)&&this.random()<b.skill)this.jump(b);
@@ -159,32 +176,37 @@ export class Match {
       return move;
     }
     if(this.round===1){
-      const angle=Math.atan2(b.x,b.z),safeRadius=Math.min(this.spinRadius()-1.8,5+b.bravery*4);
+      const angle=Math.atan2(b.x,b.z);
+      if(this.time>=b.roamUntil){b.roamUntil=this.time+2.5+this.random()*3;const choice=this.random();if(choice<.22)b.orbitDirection*=-1;b.orbitRadius=clamp(4+b.bravery*4+(this.random()-.5)*3,3.2,10);if(choice>.68)b.holdUntil=this.time+.25+style.patience*.5;}
+      const safeRadius=Math.min(this.spinRadius()-1.8,b.orbitRadius);
       if(b.think<=0||!b.target||!this.floorAt(b.target.x,b.target.z)){
-        b.think=.2+(1-b.skill)*.5;let best=null,score=-Infinity;
-        for(const turn of [.35,.7,-.35,-.7,1.1]){const a=angle+turn*b.orbitDirection,x=Math.sin(a)*safeRadius,z=Math.cos(a)*safeRadius;if(!this.floorAt(x,z))continue;
+        b.think=style.reaction;let best=null,score=-Infinity;
+        for(const turn of [.25,.65,-.35,-.8,1.1]){const a=angle+turn*b.orbitDirection*(.85+style.patience*.3),r=Math.max(2.5,safeRadius+Math.sin(style.phase+turn)*.6),x=Math.sin(a)*r,z=Math.cos(a)*r;if(!this.floorAt(x,z))continue;
           const nextSector=Math.floor(((Math.atan2(z,x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));const dangerous=!spinSectorState(this.time+1.7,nextSector).active;
           const occupied=crowd.filter(o=>o!==b&&Math.hypot(o.x-x,o.z-z)<2).length;
           const popRisk=POP_BUMPERS.some(p=>Math.hypot(x-p.x,z-p.z)<2.4&&(popBumperState(this.time+lookAhead,p.id).active||popBumperState(this.time,p.id).warning));
-          const value=-(popRisk?4:0)-Math.abs(turn)*.4-occupied*.7-(dangerous?10:0)+this.random()*.3;if(value>score){score=value;best={x,z};}}
+          const value=-(popRisk?4:0)-Math.abs(turn)*.4-occupied*style.spacing*.5-(dangerous?10:0)+this.random()*.5;if(value>score){score=value;best={x,z};}}
         b.target=best??{x:Math.sin(angle+Math.PI/2)*3,z:Math.cos(angle+Math.PI/2)*3};
       }
       const future=spinAngle(this.time+lookAhead),px=b.x+b.vx*lookAhead,pz=b.z+b.vz*lookAhead;
       const low=Math.min(...[0,.12,lookAhead].map(ahead=>{const a=spinAngle(this.time+ahead);return Math.abs(-Math.sin(a)*(b.x+b.vx*ahead)+Math.cos(a)*(b.z+b.vz*ahead));})),high=Math.abs(-Math.sin(-future*.72+1)*px+Math.cos(-future*.72+1)*pz);
       if(b.grounded&&low<1.15&&high>1.7&&this.random()<b.skill)this.jump(b);
       if(Math.hypot(b.x,b.z)>this.spinRadius()-1)b.target={x:b.x*.75,z:b.z*.75};
+      const sector=Math.floor(((Math.atan2(b.z,b.x)+Math.PI*2)%(Math.PI*2))/(Math.PI/6));
+      if(this.time<b.holdUntil&&low>1.8&&this.floorAt(b.x,b.z)&&spinSectorState(this.time+1,sector).active&&Math.hypot(b.x,b.z)<this.spinRadius()-2)return {x:0,z:0};
     }else if(b.think<=0||!b.target?.active||dist(b,b.target)<.5){
       const floor=this.floorAt(b.x,b.z,b.y+.2),layer=floor?.layer??clamp(Math.round((8-b.y)/4),0,2);
       const neighbors=this.tiles.filter(t=>t.active&&t.layer===layer),candidates=neighbors.filter(t=>dist(b,t)<3.8&&dist(b,t)>.6);
       let best=null,score=-Infinity;
       for(const t of candidates){const occupied=crowd.filter(o=>o!==b&&dist(o,t)<1.4).length,exits=neighbors.filter(n=>n!==t&&n.life===Infinity&&dist(n,t)<2.6).length;
         const forward=(t.x-b.x)*Math.sin(b.angle)+(t.z-b.z)*Math.cos(b.angle);
-        const value=(t.life===Infinity?5:t.life)+exits*.7-occupied*2-dist(b,t)*.28+forward*.15+this.random()*(1.1-b.skill*.6);
+        const side=(t.x-b.x)*Math.cos(b.angle)-(t.z-b.z)*Math.sin(b.angle);
+        const value=(t.life===Infinity?5:t.life)+exits*(.45+style.patience*.4)-occupied*style.spacing*1.3-dist(b,t)*.28+forward*(.1+b.bravery*.2)+side*style.side*.12+this.random()*.65;
         if(value>score){score=value;best=t;}}
-      b.target=best??{x:b.x*.8,z:b.z*.8};b.think=.15+(1-b.skill)*.35;
+      b.target=best??{x:b.x*.8,z:b.z*.8};b.think=style.reaction*.7;
       if(b.grounded&&floor?.life<.35&&best&&dist(b,best)>1.7&&this.random()<b.skill)this.jump(b);
     }
-    const dx=(b.target?.x??b.x)-b.x,dz=(b.target?.z??b.z)-b.z,len=Math.hypot(dx,dz);
+    const dx=(b.target?.x??b.x)+(this.round===2?style.tileX:0)-b.x,dz=(b.target?.z??b.z)+(this.round===2?style.tileZ:0)-b.z,len=Math.hypot(dx,dz);
     return len>.35?{x:dx/len,z:dz/len}:{x:0,z:0};
   }
   resolveBeanContacts(participants){
