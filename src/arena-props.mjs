@@ -5,10 +5,10 @@ import {POP_BUMPERS,popBumperState} from './round-rules.mjs';
 export function buildArenaProps(c,match){
  const {world,box,cylinder,sphere,mesh,material,geometries}=c;
  const bumpers=[],floaters=[];
- const colors=['#ffc05b','#84ded0','#b895ef','#ff91bd'];
+ const colors=['#ffd12e','#36d8bc','#9b43ed','#fa32aa'];
  const own=m=>{m.userData.ownedMaterial=true;return m;};
  function ring(color,x,y,z,radius,thickness=.1,parent=world){
-  const g=new THREE.TorusGeometry(radius,thickness,10,40),m=mesh(g,color,x,y,z,1,1,1,parent);m.rotation.x=-Math.PI/2;return m;
+  const g=new THREE.TorusGeometry(radius,thickness,12,56),m=mesh(g,color,x,y,z,1,1,1,parent);m.rotation.x=-Math.PI/2;return m;
  }
  function rod(a,b,r,color,parent){
   const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),delta=end.clone().sub(start),mid=start.add(end).multiplyScalar(.5);
@@ -17,10 +17,10 @@ export function buildArenaProps(c,match){
  if(match.round===1){
   for(const p of POP_BUMPERS){
    const root=new THREE.Group(),g=new THREE.Group();root.position.set(p.x,0,p.z);world.add(root);root.add(g);g.rotation.y=Math.atan2(-p.x,-p.z);
-   cylinder('#f5e4ed',0,.035,0,1.24,.07,root);
+   cylinder('#f7e8fc',0,.035,0,1.24,.07,root);
    const warningMaterial=material(colors[p.id%4]).clone();warningMaterial.emissive.set(colors[p.id%4]);
    const warning=own(ring(warningMaterial,0,.095,0,1.1,.075,root));
-   cylinder('#6c6693',0,.065,0,.99,.08,root);
+   cylinder('#574082',0,.065,0,.99,.08,root);
    const body=cylinder(colors[p.id%4],0,.75,0,.95,1.3,g);body.castShadow=true;
    const cap=sphere('#fff7e6',0,1.3,0,.95,.4,.95,g);cap.castShadow=true;
    ring('#fff3dc',0,.28,0,.89,.055,g);
@@ -41,10 +41,10 @@ export function buildArenaProps(c,match){
    const a=i*Math.PI/3+.3,g=new THREE.Group(),radius=24;
    g.position.set(Math.sin(a)*radius,3.6+(i%2)*1.4,Math.cos(a)*radius);g.rotation.y=a;world.add(g);
    const pole=cylinder('#fff3d6',0,0,0,.1,2.8,g);pole.castShadow=true;
-   sphere('#ffcf68',0,1.49,0,.23,.24,.23,g);
+   sphere('#ffd12e',0,1.49,0,.23,.24,.23,g);
    box(colors[i%4],.58,.75,0,1.2,.76,.16,g);
    sphere('#fff0c9',.58,.76,.095,.21,.21,.045,g);
-   cylinder('#bca1e1',0,-1.45,0,.35,.18,g);
+   cylinder('#9b43ed',0,-1.45,0,.35,.18,g);
    floaters.push({g,baseY:g.position.y,phase:i*1.8,kind:'pennant'});
   }
  }
@@ -54,15 +54,15 @@ export function buildArenaProps(c,match){
   for(let i=0;i<3;i++){
    const a=.55+i*Math.PI*2/3,g=new THREE.Group(),radius=25+i;
    g.position.set(Math.sin(a)*radius,9+i*2.7,Math.cos(a)*radius);g.rotation.y=a+Math.PI;g.scale.setScalar(1.05+i*.16);world.add(g);
-   const body=sphere('#ffd576',0,0,0,1.32,.89,.84,g);body.castShadow=true;
+   const body=sphere('#ffd12e',0,0,0,1.32,.89,.84,g);body.castShadow=true;
    for(const x of [-.45,.27]){
-    const stripe=mesh(new THREE.TorusGeometry(.82,.13,10,36),'#9a6b55',x,0,0,1,1,1,g);stripe.rotation.y=Math.PI/2;stripe.scale.set(.96,1.04,1);
+    const stripe=mesh(new THREE.TorusGeometry(.82,.13,12,48),'#755080',x,0,0,1,1,1,g);stripe.rotation.y=Math.PI/2;stripe.scale.set(.96,1.04,1);
    }
-   sphere('#ffe3a1',1.03,.08,0,.63,.7,.65,g);
+   sphere('#ffdc62',1.03,.08,0,.63,.7,.65,g);
    for(const side of [-1,1]){
     sphere('#65516c',1.46,.27,side*.28,.055,.115,.065,g);
-    rod([1.05,.62,side*.26],[1.22,1.09,side*.39],.045,'#9a6b55',g);
-    sphere('#ffc158',1.22,1.1,side*.39,.11,.11,.11,g);
+    rod([1.05,.62,side*.26],[1.22,1.09,side*.39],.045,'#755080',g);
+    sphere('#ffc42f',1.22,1.1,side*.39,.11,.11,.11,g);
    }
    const wings=[];
    for(const side of [-1,1]){

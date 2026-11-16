@@ -4,8 +4,8 @@ let backdrop;
 // A graphic studio backdrop, kept separate from the sunlit courses.
 export function lobbyBackdrop(){
  if(backdrop)return backdrop;
- const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=1152;
- const c=canvas.getContext('2d'),base=c.createLinearGradient(0,0,1700,1152);
+ const canvas=document.createElement('canvas');canvas.width=4096;canvas.height=2304;
+ const c=canvas.getContext('2d');c.scale(2,2);const base=c.createLinearGradient(0,0,1700,1152);
  base.addColorStop(0,'#aa7bea');base.addColorStop(.48,'#8460f2');base.addColorStop(1,'#6745d8');
  c.fillStyle=base;c.fillRect(0,0,2048,1152);
  const glow=c.createRadialGradient(120,0,10,120,0,1120);glow.addColorStop(0,'#ffdec4bb');glow.addColorStop(.4,'#ffc6ec44');glow.addColorStop(1,'#edb9ff00');c.fillStyle=glow;c.fillRect(0,0,2048,1152);

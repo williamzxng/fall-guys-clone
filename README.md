@@ -85,9 +85,9 @@ The static `dist/` directory can be hosted on any static web host. Three.js and 
 
 ## Demo boundaries
 
-Desktop keyboard and mouse with WebGL are required for gameplay; menus adapt to smaller screens. Physics uses soft capsule-style body separation and arcade knockback, full-body procedural tumbling, flailing limbs and a damped recovery wobble rather than full skeletal ragdolls. Bots choose race lanes based on crowding and obstacles, predict sweeper crossings, plan safer survival routes and final-tile exits, and have varied reactions and occasional hesitation. Their running speeds do not exceed the player’s. They are locally simulated opponents, not online players. High graphics uses shadows and up to 1.5× pixel density; Performance mode disables shadows and bloom and uses 1× density.
+Desktop keyboard and mouse with WebGL are required for gameplay; menus adapt to smaller screens. Physics uses soft capsule-style body separation and arcade knockback, full-body procedural tumbling, flailing limbs and a damped recovery wobble rather than full skeletal ragdolls. Bots choose race lanes based on crowding and obstacles, predict sweeper crossings, plan safer survival routes and final-tile exits, and have varied reactions and occasional hesitation. Their running speeds do not exceed the player’s. They are locally simulated opponents, not online players. High graphics uses shadows, up to 4-sample offscreen antialiasing where supported, and up to 2× pixel density with a pixel budget; Performance mode disables shadows and bloom and uses 1× density.
 
-The race uses separated candy-carnival zones, sweepers on level platforms, swing supports beyond the lane edges and stage-width checkpoint markings. Lollipop Loop removes intersecting center ramps and duplicate hubs. Honeycomb Heights uses three pastel terraces and honey lanterns. The 60 → 30 → 15 → 1 elimination format is unchanged.
+The race uses separated candy-carnival zones, sweepers on level platforms, swing supports beyond the lane edges and stage-width checkpoint markings. Lollipop Loop removes intersecting center ramps and duplicate hubs. Honeycomb Heights uses three colorful terraces and honey lanterns. The 60 → 30 → 15 → 1 elimination format is unchanged.
 
 ## Music direction
 
@@ -95,7 +95,7 @@ Reference research used the [official Fall Guys soundtrack](https://jukiokallio.
 
 ## Sunny tumble update
 
-Victory now clears the course completely and builds a dedicated podium scene with the winning bean, a dance loop and lightweight fluttering paper confetti. Replay and returning to the creator both rebuild cleanly. Hero patterns render at 1024 pixels and bots at 512, with mipmaps and capped anisotropy. Fitted face patches and more separated accessory surfaces remove overlapping shells. Voices use smooth high-pitched sine glides and gentle vibrato.
+Victory now clears the course completely and builds a dedicated podium scene with the winning bean, a dance loop and lightweight fluttering paper confetti. Replay and returning to the creator both rebuild cleanly. Hero patterns render at 2048 pixels and bots at 512, with mipmaps and capped anisotropy. Fitted face patches and more separated accessory surfaces remove overlapping shells. Voices use smooth high-pitched sine glides and gentle vibrato.
 
 Lighting follows the official [Three.js post-processing manual](https://threejs.org/manual/en/post-processing.html) and [color-management guidance](https://threejs.org/manual/en/color-management.html): warm directional sun, cool fill, restrained bloom, mild saturation grading, and a single OutputPass for tone mapping and sRGB conversion.
 
@@ -122,3 +122,11 @@ For local visual QA only, `?preview-round=2` or `?preview-round=3` selects that 
 ## Individual runner styles
 
 Bots choose continuous routes instead of seven fixed lanes. Persistent preferences control passing side, personal space, small door and block approach offsets, pace and decision timing. Crowded door openings affect route selection, and runners anticipate slower beans before contact. Steering changes blend smoothly; brief hesitation is limited to safe stretches. The survival round varies orbit radius and direction with occasional short holds on safe floor. Finalists prefer different paths and aim at small offsets within honeycomb tiles. All bots retain the same collision, gravity and climbing rules and never run faster than the player.
+
+## Crisp carnival update
+
+The menu and podium render at a minimum target of 1.5x pixel density on ordinary desktop screens, with a 9-million-pixel cap; gameplay targets 1.25x with a 6.5-million-pixel cap. Very large displays retain at least native resolution. Two- or four-sample antialiasing applies to the actual post-processing buffers, reducing the sample count on larger render targets to contain memory use; Performance mode uses FXAA at 1x. The studio backdrop is 4096 x 2304 and hero pattern maps are 2048 x 2048.
+
+Fitted open accessory shells, curvature-following seams and a wrapped cap bill avoid slicing through the capsule. The stage, mountain and pavilion shapes use smoother curves. Strong cyan, fuchsia, violet, yellow and mint zones retain their chroma through restrained bloom and a color grade after the single output conversion. The course tour fills the screen without letterbox bars.
+
+Jump takeoff clouds and short airborne puff trails appear for the player and nearby bots, capped to keep the pack readable. The final screen uses a rounded golden podium, inflated stars, balloons, a simple result card and batched curved confetti with independent drift, spin and flutter. For loopback visual QA only, `?preview-result=win` and `?preview-result=lose` show the corresponding final result after Play; these have no effect on the published site.
