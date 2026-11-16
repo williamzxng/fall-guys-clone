@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE } from '../src/simulation.mjs';
+import { Match,ROUND_INFO,trackHeight,BEAN_RADIUS,BEAN_SCALE,PROFILE,SPIN,SWEEPERS,BUMPERS } from '../src/simulation.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 
 function runRound(m,autoplay=false){
@@ -88,4 +88,20 @@ test('smaller beans have matching physical spacing on wider platforms',()=>{
  assert.ok(PROFILE.every(p=>p[4]>=26));assert.equal(BEAN_SCALE,.68);
  const m=new Match({seed:33});m.survivors=[0,1];m.phase='playing';const a=m.player,b=m.beans[1];a.x=0;a.z=0;b.x=.8;b.z=0;b.think=10;b.target={x:.8,z:0};b.stun=10;
  m.update(1/60);assert.equal(a.x,0,'beans with more than two collision radii do not push one another');assert.ok(BEAN_RADIUS*2<.8);
+});
+test('survival starts on an evenly spaced safe ring with no intersecting center hill',()=>{
+ const m=new Match({seed:12});m.survivors=m.survivors.slice(0,30);m.beginRound(1);
+ for(const b of m.participants){assert.ok(Math.abs(Math.hypot(b.x,b.z)-SPIN.spawnRadius)<1e-8);assert.equal(m.floorAt(b.x,b.z).y,b.y);for(const other of m.participants)if(other.id!==b.id)assert.ok(Math.hypot(b.x-other.x,b.z-other.z)>1.5);}
+ for(const radius of [0,2,5,9,13])assert.equal(m.floorAt(radius,0).y,0);
+ m.start();for(let i=0;i<210;i++)m.update(1/60);assert.equal(m.active.length,30,'countdown does not drop any spawns through the map');
+});
+test('rotating race obstacles stay on flat platforms and clear other obstacles',()=>{
+ for(const s of SWEEPERS){const p=PROFILE.find(p=>s.z>=p[0]&&s.z<=p[1]),r=s.length/2;assert.equal(p[2],p[3]);assert.ok(s.z-r>=p[0]&&s.z+r<=p[1]);assert.ok(Math.abs(s.x)+r<p[4]/2);for(const b of BUMPERS)assert.ok(Math.hypot(b.x-s.x,b.z-s.z)>r+b.r);}
+ for(let i=0;i<SWEEPERS.length;i++)for(let j=i+1;j<SWEEPERS.length;j++)assert.ok(Math.hypot(SWEEPERS[i].x-SWEEPERS[j].x,SWEEPERS[i].z-SWEEPERS[j].z)>(SWEEPERS[i].length+SWEEPERS[j].length)/2);
+});
+test('competitive bots finish naturally across multiple seeds without faster running than the player',()=>{
+ for(const seed of [14,203,2026]){const m=new Match({seed});assert.ok(m.beans.every(b=>b.speed<=6.7));runRound(m);assert.equal(m.qualified.length,30);assert.ok(m.beans.filter(b=>b.z>=164).length>=30);assert.ok(m.time<85,'the qualifying field races rather than waiting for a timeout');}
+});
+test('solid sweeper hubs keep beans outside the visible post',()=>{
+ const m=new Match({seed:19});m.survivors=[0];m.phase='playing';const s=SWEEPERS[0],b=m.player;b.x=s.x;b.z=s.z;b.y=trackHeight(s.z);m.update(1/60);assert.ok(Math.hypot(b.x-s.x,b.z-s.z)>=.85+BEAN_RADIUS-.001);
 });

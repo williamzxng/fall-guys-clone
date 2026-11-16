@@ -19,7 +19,7 @@ export function buildScenery(c,round){
    const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;return new THREE.MeshStandardMaterial({map,roughness:1});
  }
  if(round===0){
-  const deckColors=['#33c8e2','#37c9e1','#ffbe4d','#fbba4e','#9b70ec','#9b70ec','#f375b7','#f375b7','#43d2bf','#43d2bf','#f7c45b','#f7c45b'];
+  const deckColors=['#45cdd5','#45cdd5','#45cdd5','#ed8fbd','#ed8fbd','#ed8fbd','#45cdd5','#45cdd5','#45cdd5','#f7c85c','#f7c85c','#f7c85c'];
   PROFILE.forEach(([a,b,ya,yb,w],i)=>{
    const shape=new THREE.Shape();shape.moveTo(a,ya-.85);shape.lineTo(b,yb-.85);shape.lineTo(b,yb);shape.lineTo(a,ya);shape.closePath();
    const geo=new THREE.ExtrudeGeometry(shape,{depth:w,bevelEnabled:false});geo.rotateY(-Math.PI/2);geo.translate(w/2,0,0);
@@ -34,20 +34,21 @@ export function buildScenery(c,round){
    for(let z=a+3;z<b-1;z+=5)for(const x of [-w*.3,w*.3]){
     const y=trackHeight(z)+.035;const arrow=new THREE.Shape();arrow.moveTo(-.9,-.3);arrow.lineTo(0,.55);arrow.lineTo(.9,-.3);arrow.lineTo(.65,-.55);arrow.lineTo(0,.05);arrow.lineTo(-.65,-.55);arrow.closePath();const ag=new THREE.ShapeGeometry(arrow);ag.rotateX(Math.PI/2);const m=mesh(ag,'#c5ffb5',x,y,z);m.rotation.x=-Math.atan2(yb-ya,b-a);m.material.side=THREE.DoubleSide;
    }
-   if(i%2===0)for(const x of [-w/2+.8,w/2-.8]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
+   if(i%2===0)for(const x of [-w/2-.4,w/2+.4]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
   });
-  for(const z of [40,79,119]){const y=trackHeight(z);box('#fff5d5',0,y+.025,z,29,.04,.25);flag(-14.5,y,z,'#fc6ca9');flag(14.5,y,z,'#9c76e8');}
+  for(const z of [40,79,119]){const y=trackHeight(z);const w=PROFILE.find(p=>z>=p[0]&&z<=p[1])[4];box('#fff5d5',0,y+.025,z,w-.5,.04,.25);flag(-w/2-.6,y,z,'#fc6ca9');flag(w/2+.6,y,z,'#9c76e8');}
   for(const p of LAUNCHERS){const y=trackHeight(p.z);cylinder('#6c4bb3',p.x,y+.08,p.z,p.r,.16);cylinder('#ef7eb4',p.x,y+.18,p.z,p.r*.85,.12);const pad=mesh(geometries.ring,'#fff4ac',p.x,y+.3,p.z,1.05,1.05,1.05);pad.rotation.x=Math.PI/2;animated.push({kind:'pad',mesh:pad,y:y+.3});for(let k=0;k<3;k++){const arr=box('#fff4c1',p.x,y+.23,p.z+(k-1)*.45,.45,.05,.15);arr.rotation.y=Math.PI/4;}}
-  for(const p of PENDULUMS){const y=trackHeight(p.z);beam([-11,y,p.z],[-11,y+10,p.z],.25,'#8c5dd1');beam([11,y,p.z],[11,y+10,p.z],.25,'#8c5dd1');beam([-11,y+10,p.z],[11,y+10,p.z],.35,'#fff1d2');const g=new THREE.Group();world.add(g);g.position.set(0,y+9,p.z);beam([0,0,0],[0,-7.3,0],.08,'#eee6f4',g);const ball=sphere('#fc63a5',0,-7.3,0,1.45,1.45,1.45,g);const belt=mesh(geometries.ring,'#fff3cb',0,-7.3,0,1.44,1.44,1.44,g);belt.rotation.x=Math.PI/2;animated.push({kind:'pendulum',mesh:g,phase:p.phase});}
-  banner(0,trackHeight(29)+5,29,'UP & OVER');banner(0,trackHeight(138)+5,138,'ONE LAST CLIMB');
+  for(const p of PENDULUMS){const y=trackHeight(p.z);beam([-16,y,p.z],[-16,y+10,p.z],.25,'#8c5dd1');beam([16,y,p.z],[16,y+10,p.z],.25,'#8c5dd1');beam([-16,y+10,p.z],[16,y+10,p.z],.35,'#fff1d2');const g=new THREE.Group();world.add(g);g.position.set(0,y+9,p.z);beam([0,0,0],[0,-7.3,0],.08,'#eee6f4',g);const ball=sphere('#fc63a5',0,-7.3,0,1.45,1.45,1.45,g);const belt=mesh(geometries.ring,'#fff3cb',0,-7.3,0,1.44,1.44,1.44,g);belt.rotation.x=Math.PI/2;animated.push({kind:'pendulum',mesh:g,phase:p.phase});}
+  banner(0,trackHeight(40)+5.5,40,'SPRINKLE SLALOM','#d35b9a');banner(0,trackHeight(78)+5.5,78,'SKY BRIDGE','#288c9e');banner(0,trackHeight(128)+5.5,128,'SUGAR RUSH','#bb8740');
   for(let i=0;i<5;i++)balloon((i%2?1:-1)*43,17+(i%3)*4,i*39-10,['#f986bd','#ffc558','#8c83e8','#6edaca'][i%4],.8);
  }else{
-  for(let i=0;i<12;i++){const a=i*Math.PI/6,r=round===1?21:25;const x=Math.sin(a)*r,z=Math.cos(a)*r;
-   cylinder('#f7dfad',x,-2,z,.35,18);sphere(i%2?'#f777b3':'#ffcf61',x,7.5,z,.9,.9,.9);flag(x,7.8,z,i%2?'#8f72e6':'#f27bba');
-   const next=(i+1)*Math.PI/6;beam([x,6,z],[Math.sin(next)*r,6,Math.cos(next)*r],.07,'#fff5d5');
+  // Freestanding lollipop / honey lanterns sit outside the playable rim.
+  for(let i=0;i<6;i++){const a=i*Math.PI/3,r=round===1?23:27,x=Math.sin(a)*r,z=Math.cos(a)*r;
+    cylinder('#fff2cf',x,-.5,z,.18,6);const head=sphere(round===1?(i%2?'#f985bc':'#7ad6c8'):'#ffcc68',x,2.7,z,1.3,1.3,.45);head.rotation.y=a;
+    const swirl=mesh(geometries.ring,'#fff3e4',x,2.7,z,1,1,.3);swirl.rotation.y=a;
   }
   for(let i=0;i<7;i++){const a=i*Math.PI*2/7;balloon(Math.sin(a)*38,11+i%3*4,Math.cos(a)*38,['#f789b6','#ffd26e','#8f84e8'][i%3],1);}
-  if(round===1){const slope=mesh(new THREE.CylinderGeometry(3,6,1.8,48),'#ac83ea',0,.9,0);cylinder('#cfadf4',0,1.81,0,3,.08);const rim=mesh(geometries.ring,'#fff0b9',0,1.88,0,2.9,2.9,2.9);rim.rotation.x=Math.PI/2;}
+
  }
  // A toy landscape surrounds every arena, with silhouettes visible above the horizon.
  function tree(x,y,z,size=1,color='#b2eb43'){

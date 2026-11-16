@@ -2,6 +2,7 @@ import * as THREE from './vendor/three.module.js';
 const sphere=new THREE.SphereGeometry(1,24,16),cylinder=new THREE.CylinderGeometry(1,1,1,32),ring=new THREE.TorusGeometry(1,.08,10,36);
 const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,12,32);
 const lowBody=new THREE.CapsuleGeometry(.57,.68,5,16),lowSphere=new THREE.SphereGeometry(1,12,10),lowCap=new THREE.SphereGeometry(1,16,8,0,Math.PI*2,0,Math.PI/2);
+for(const geometry of [bodyGeometry,lowBody]){const p=geometry.attributes.position;for(let i=0;i<p.count;i++){const fullness=1+.07*Math.cos((p.getY(i)+.3)*2);p.setX(i,p.getX(i)*fullness);p.setZ(i,p.getZ(i)*fullness);}p.needsUpdate=true;geometry.computeVertexNormals();}
 const capGeometry=new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2);
 const cone=new THREE.ConeGeometry(1,1,24);const cache=new Map(),patterns=new Map();
 const tones=new THREE.DataTexture(new Uint8Array([95,95,95,255,160,160,160,255,215,215,215,255,255,255,255,255]),4,1,THREE.RGBAFormat);tones.minFilter=tones.magFilter=THREE.LinearFilter;tones.needsUpdate=true;
@@ -20,6 +21,10 @@ function skin(look){
  case 'stars':for(let y=22;y<260;y+=56)for(let x=18;x<270;x+=56)star(c,x+(y%112>56?24:0),y,13);break;
  case 'confetti':for(let i=0;i<70;i++){c.save();c.translate((i*67)%256,(i*109)%256);c.rotate(i*2.1);c.fillStyle=i%3?look.accent:'#fff7ef';c.fillRect(-3,-7,6,14);c.restore();}break;
  case 'gradient':{const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,look.accent);g.addColorStop(1,look.color);c.fillStyle=g;c.fillRect(0,0,256,256);break;}
+ case 'hearts':for(let y=20;y<260;y+=52)for(let x=18;x<260;x+=52){c.save();c.translate(x,y);c.beginPath();c.moveTo(0,12);c.bezierCurveTo(-25,-4,-8,-20,0,-8);c.bezierCurveTo(8,-20,25,-4,0,12);c.fill();c.restore();}break;
+ case 'lightning':for(let y=0;y<256;y+=76)for(let x=15;x<256;x+=64){c.beginPath();c.moveTo(x+8,y);c.lineTo(x-10,y+30);c.lineTo(x+3,y+28);c.lineTo(x-4,y+52);c.lineTo(x+22,y+17);c.lineTo(x+8,y+20);c.fill();}break;
+ case 'sprinkles':for(let i=0;i<105;i++){c.save();c.translate(i*83%256,i*47%256);c.rotate(i*1.9);c.fillStyle=[look.accent,'#fff2ce','#f9a6d1'][i%3];c.fillRect(-2,-5,4,10);c.restore();}break;
+ case 'belly':c.beginPath();c.ellipse(128,168,110,80,0,0,Math.PI*2);c.fill();break;
  }
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshToonMaterial({map,gradientMap:tones});patterns.set(key,m);return m;
 }
@@ -30,6 +35,7 @@ export function createBean(look,isHero=false){
  const outlineColor=new THREE.Color(look.color).multiplyScalar(.48);const outlineMat=new THREE.MeshBasicMaterial({color:outlineColor,side:THREE.BackSide});
  const outline=part(pivot,isHero?bodyGeometry:lowBody,outlineMat,0,1.15,0,1.025,1.018,.943);
  const head=new THREE.Group();pivot.add(head);
+ part(head,sphere,look.accent,0,1.45,.463,.418,.382,.094);
  const face=part(head,sphere,'#fffdf5',0,1.45,.475,.395,.36,.1);
  const eyes=[];
  for(const sign of [-1,1]){eyes.push(part(head,sphere,'#25263d',sign*.14,1.48,.566,.049,.105,.022));if(isHero)part(head,sphere,'#ffffff',sign*.14-.011,1.515,.585,.013,.018,.006);}
@@ -38,10 +44,11 @@ export function createBean(look,isHero=false){
    const arm=new THREE.Group();arm.position.set(sign*.52,1.36,0);pivot.add(arm);
    part(arm,sphere,look.color,sign*.06,-.24,0,.17,.34,.18);
    part(arm,sphere,look.color,sign*.09,-.45,.04,.18,.18,.18);
+   if(isHero)part(arm,sphere,look.color,-sign*.035,-.39,.13,.08,.12,.09);
    arm.rotation.z=sign*.17;arms.push(arm);
    const leg=new THREE.Group();leg.position.set(sign*.25,.4,0);pivot.add(leg);legs.push(leg);
    part(leg,sphere,look.color,0,-.12,0,.16,.23,.17);
-   feet.push(part(leg,sphere,look.accent,0,-.25,.12,.215,.15,.29));
+   feet.push(part(leg,sphere,look.color,0,-.25,.12,.215,.15,.29));
  }
  // Accessories share the head transform and sit into the top of the capsule.
  const accessory=new THREE.Group();accessory.position.y=-.12;head.add(accessory);let propeller=null;
@@ -70,6 +77,19 @@ export function createBean(look,isHero=false){
  }else if(hat==='headphones'){
    part(accessory,ring,'#34324f',0,1.54,0,.68,.63,.6);
    for(const sign of [-1,1]){part(accessory,sphere,'#34324f',sign*.64,1.52,0,.16,.28,.28);part(accessory,sphere,accent,sign*.74,1.52,0,.08,.21,.21);}
+ }else if(hat==='bucket'){
+   part(accessory,new THREE.CylinderGeometry(.46,.62,.4,24),accent,0,2.01,0);part(accessory,cylinder,accent,0,1.83,0,.75,.08,.7);
+   const seam=part(accessory,ring,'#fff4db',0,1.91,0,.6,.6,.56);seam.rotation.x=Math.PI/2;
+ }else if(hat==='bow'){
+   for(const side of [-1,1]){const bow=part(accessory,sphere,accent,side*.23,2.08,.2,.3,.21,.13);bow.rotation.z=side*.35;}
+   part(accessory,sphere,'#fff0b8',0,2.08,.3,.12,.13,.12);
+ }else if(hat==='bunny'){
+   part(accessory,capGeometry,accent,0,1.85,0,.6,.3,.56);
+   for(const side of [-1,1]){const ear=part(accessory,sphere,accent,side*.24,2.47,0,.15,.54,.14);ear.rotation.z=-side*.1;const inner=part(accessory,sphere,'#ffd0de',side*.24,2.5,.12,.08,.37,.03);inner.rotation.z=-side*.1;}
+ }else if(hat==='aviator'){
+   part(accessory,capGeometry,accent,0,1.85,0,.6,.35,.56);
+   for(const side of [-1,1]){part(accessory,sphere,accent,side*.57,1.7,0,.12,.28,.23);part(accessory,sphere,'#46394e',side*.22,1.99,.49,.22,.14,.075);part(accessory,sphere,'#c6eff6',side*.22,2,.548,.16,.09,.018);}
+   part(accessory,sphere,'#fff2d8',0,1.99,.54,.08,.04,.03);
  }
  const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=64;const sc=shadowCanvas.getContext('2d');
  const gradient=sc.createRadialGradient(32,32,4,32,32,31);gradient.addColorStop(0,'rgba(45,45,80,.3)');gradient.addColorStop(1,'rgba(45,45,80,0)');sc.fillStyle=gradient;sc.fillRect(0,0,64,64);
