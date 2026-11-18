@@ -1,6 +1,7 @@
 // Positions identify the center of the upper riding surface.
-export const WHEEL = Object.freeze({x:-7, z:68.4, y:8.88, radius:3.35, thickness:.42, speed:.68});
-export const SEESAW = Object.freeze({x:6, z:68.4, y:8.90, halfWidth:5.2, halfDepth:3, thickness:.38, maxTilt:.145});
+export const CROSSING = Object.freeze({takeoff:66, landing:79, deckHeight:8});
+export const WHEEL = Object.freeze({x:-7, z:72.5, y:8.28, radius:4.65, thickness:.58, speed:.68});
+export const SEESAW = Object.freeze({x:6.5, z:72.5, y:8.32, halfWidth:5.2, halfDepth:4.4, thickness:.48, maxTilt:.145});
 
 export function newRideState() {
   return {wheelAngle:0, tilt:0, tiltVelocity:0};
@@ -73,13 +74,34 @@ export function collideRideEdge(state, bean, old, radius) {
   else bean.z += (Math.sign(localZ) || -1) * (overlapZ + .002);
 }
 
-export function approachingRide(bean) {
-  if (bean.y > 8.15 || bean.z < 62 || bean.z > 69) return false;
-  const dx = Math.abs(bean.x - WHEEL.x);
-  if (dx < WHEEL.radius + .35) {
-    const front = WHEEL.z - Math.sqrt(Math.max(0, (WHEEL.radius + .39) ** 2 - dx ** 2));
-    if (bean.z >= front - 1.2) return true;
+// Commit past the last doors. A busier crossing costs a little extra travel,
+// while a runner's own preferred side and approach angle still matter.
+export function crossingInput(match, bean, crowd) {
+  if (bean.z < 61.2 || bean.z > CROSSING.landing + .65) return null;
+  if (!bean.crossingRoute) {
+    let wheelCost = Math.abs(bean.x - WHEEL.x) * .35 - (bean.style.side < 0 ? 1.9 : 0);
+    let seesawCost = Math.abs(bean.x - SEESAW.x) * .35 - (bean.style.side > 0 ? 1.9 : 0);
+    for (const rival of crowd) {
+      if (rival === bean || rival.z < 61.2 || rival.z >= CROSSING.landing) continue;
+      if (rival.crossingRoute === 'wheel') wheelCost += .8;
+      if (rival.crossingRoute === 'seesaw') seesawCost += .8;
+    }
+    bean.crossingRoute = wheelCost < seesawCost ? 'wheel' : 'seesaw';
   }
-  return Math.abs(bean.x - SEESAW.x) <= SEESAW.halfWidth + .39 &&
-    bean.z >= SEESAW.z - SEESAW.halfDepth - 1.65;
+  const wheel = bean.crossingRoute === 'wheel', ride = wheel ? WHEEL : SEESAW;
+  const laneX = ride.x + bean.style.pushOffset * (wheel ? 2.15 : 3.6);
+  const steer = Math.max(-1, Math.min(1, (laneX - bean.x) * .88));
+  // Someone emerging from a far-side door can line up on the apron before jumping.
+  const aligned = Math.abs(laneX - bean.x) < 1.6;
+  if (bean.z < CROSSING.takeoff && !aligned) {
+    return {x:steer, z:Math.max(0, Math.min(.9, (CROSSING.takeoff - 1.25 - bean.z) * .66))};
+  }
+  if (bean.grounded) {
+    const rideEnd = ride.z + (wheel
+      ? Math.sqrt(Math.max(0, WHEEL.radius ** 2 - (bean.x - WHEEL.x) ** 2))
+      : SEESAW.halfDepth);
+    if (bean.z >= CROSSING.takeoff - .82 && bean.z <= CROSSING.takeoff ||
+        bean.z >= rideEnd - 1.05 && bean.z < CROSSING.landing) match.jump(bean);
+  }
+  return {x:steer, z:bean.style.pace};
 }

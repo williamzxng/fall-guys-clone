@@ -7,6 +7,7 @@ import {collapsePose,tumblePose} from '../src/motion.mjs';
 import {cameraRelativeInput,mouseOrbit,orbitPosition,edgeOrbit} from '../src/controls.mjs';
 import {tryMantle,updateMantle,MANTLE_DURATION} from '../src/mantle.mjs';
 import {courseShot} from '../src/course-shots.mjs';
+import {CROSSING} from '../src/ride-rules.mjs';
 
 function runRound(m,autoplay=false){
   m.start();
@@ -212,9 +213,24 @@ test('crowd correction cannot shove a bean inside a block or through the wall',(
  Object.assign(a,{x:p.x,z:p.z-BLOCK_SIZE/2-BEAN_RADIUS,y:8,vx:0,vz:0});Object.assign(b,{x:a.x,z:a.z-.15,y:8,vx:0,vz:0});m.botInput=()=>({x:0,z:1});m.update(1/60);assert.ok(a.z<=p.z-BLOCK_SIZE/2-BEAN_RADIUS+.01);assert.ok(a.y>=8);
 });
 
-test('bots push real blocks to the wall and climb them to finish',()=>{
- for(const seed of [12,40,777]){const m=new Match({seed});let docks=0;m.start();for(let i=0;i<60*80&&m.phase!=='results';i++){m.update(1/60);docks+=m.events.filter(e=>e.type==='blockDock').length;m.events=[];}
-  assert.ok(docks>=1);assert.equal(m.qualified.length,30);assert.ok(m.time<80);assert.ok(m.qualified.every(id=>m.beans[id].z>=RACE_FINISH));
+test('bots use both rides, push real blocks to the wall and climb them to finish',()=>{
+ for(const seed of [12,40,777]){
+  const m=new Match({seed}),wheel=new Set(),seesaw=new Set();
+  let docks=0;
+  m.start();
+  for(let i=0;i<60*80&&m.phase!=='results';i++){
+   m.update(1/60);
+   for(const b of m.beans){
+    if(!b.grounded || b.z<=CROSSING.takeoff || b.z>=CROSSING.landing)continue;
+    const floor=m.floorAt(b.x,b.z,b.y);
+    if(floor?.kind==='wheel')wheel.add(b.id);
+    if(floor?.kind==='seesaw')seesaw.add(b.id);
+   }
+   docks+=m.events.filter(e=>e.type==='blockDock').length;m.events=[];
+  }
+  assert.ok(wheel.size>=8 && seesaw.size>=8);
+  assert.ok(docks>=1);assert.equal(m.qualified.length,30);assert.ok(m.time<80);
+  assert.ok(m.qualified.every(id=>m.beans[id].z>=RACE_FINISH && (wheel.has(id)||seesaw.has(id))));
  }
 });
 

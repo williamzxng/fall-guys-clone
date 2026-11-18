@@ -4,15 +4,15 @@ import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 const cache=new Map();
 function shared(key,create){if(!cache.has(key)){const g=create();g.userData.shared=true;cache.set(key,g);}return cache.get(key);}
 export function softBox(w,h,d,r=Math.min(w,h,d)*.24){
- return shared(`b:${w}:${h}:${d}:${r}`,()=>new RoundedBoxGeometry(w,h,d,4,Math.min(r,Math.min(w,h,d)*.49)));
+ return shared(`b:${w}:${h}:${d}:${r}`,()=>new RoundedBoxGeometry(w,h,d,2,Math.min(r,Math.min(w,h,d)*.49)));
 }
 export function softCylinder(r,h){
  return shared(`c:${r}:${h}`,()=>{
   const b=Math.min(r*.2,h*.3,.22),p=[new THREE.Vector2(0,-h/2),new THREE.Vector2(r-b,-h/2)];
-  for(let i=1;i<=8;i++){const a=-Math.PI/2+i*Math.PI/16;p.push(new THREE.Vector2(r-b+Math.cos(a)*b,-h/2+b+Math.sin(a)*b));}
+  for(let i=1;i<=4;i++){const a=-Math.PI/2+i*Math.PI/8;p.push(new THREE.Vector2(r-b+Math.cos(a)*b,-h/2+b+Math.sin(a)*b));}
   p.push(new THREE.Vector2(r,h/2-b));
-  for(let i=1;i<=8;i++){const a=i*Math.PI/16;p.push(new THREE.Vector2(r-b+Math.cos(a)*b,h/2-b+Math.sin(a)*b));}
-  p.push(new THREE.Vector2(0,h/2));return new THREE.LatheGeometry(p,64);
+  for(let i=1;i<=4;i++){const a=i*Math.PI/8;p.push(new THREE.Vector2(r-b+Math.cos(a)*b,h/2-b+Math.sin(a)*b));}
+  p.push(new THREE.Vector2(0,h/2));return new THREE.LatheGeometry(p,r>2?48:28);
  });
 }
 // Shapes sit with their softly rounded upper surface at y=0.

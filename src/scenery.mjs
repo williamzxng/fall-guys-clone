@@ -44,6 +44,7 @@ export function skyTexture(){
 }
 export function buildScenery(c,round){
  const {world,mesh,box,sphere,cylinder,material,geometries}=c;const animated=[];
+ const firstSceneryChild=world.children.length;
  const firstZ=PROFILE[0][0],lastZ=PROFILE.at(-1)[1],courseLength=lastZ-firstZ;
  const batches=new Map(),transform=new THREE.Object3D();
  // Small plants and clouds share geometry and batches, keeping the vista inexpensive.
@@ -299,11 +300,33 @@ export function buildScenery(c,round){
    const cloud=new THREE.Group();world.add(cloud);cloud.position.set(x,y,z);
    for(const [dx,dy,dz,s] of [[-4,0,0,3],[0,1.4,0,4.1],[4.2,.1,0,3.1],[-1.6,-.65,1,3.3],[2.2,-.5,1,2.6]]){const puff=sphere('#fffef5',dx,dy,dz,s,s*.78,s*.72,cloud);puff.receiveShadow=false;puff.castShadow=false;}animated.push({kind:'cloud',mesh:cloud,x});
  }
- const detailGeometry=new THREE.SphereGeometry(1,18,12);
+ const detailGeometry=new THREE.SphereGeometry(1,14,10);
  for(const [color,puffs] of batches){
-  const geometry=puffs.some(p=>Math.max(p.sx,p.sy,p.sz)>4)?geometries.sphere:detailGeometry;
-  const instances=new THREE.InstancedMesh(geometry,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
-  puffs.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});instances.instanceMatrix.needsUpdate=true;instances.computeBoundingSphere();world.add(instances);
+   for(const large of [false,true]){
+     const members=puffs.filter(p=>(Math.max(p.sx,p.sy,p.sz)>4)===large);
+     if(!members.length)continue;
+     const instances=new THREE.InstancedMesh(large?geometries.sphere:detailGeometry,foamMaterial(color,.88),members.length);
+     instances.receiveShadow=true;
+     members.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});
+     instances.computeBoundingSphere();world.add(instances);
+   }
+ }
+ // Posts, rail fittings and trim retain their transforms and shared materials.
+ // Keep each batch local so a distant stretch of track can be culled as a unit.
+ const moving=new Set(animated.map(item=>item.mesh));
+ const fixtures=new Map();
+ for(const item of world.children.slice(firstSceneryChild)){
+   if(!item.isMesh||item.isInstancedMesh||moving.has(item)||item.children.length||item.userData.ownedMaterial||item.material.transparent)continue;
+   const key=[item.geometry.id,item.material.id,item.castShadow,item.receiveShadow,Math.floor(item.position.z/36)].join('/');
+   if(!fixtures.has(key))fixtures.set(key,[]);
+   fixtures.get(key).push(item);
+ }
+ for(const group of fixtures.values()){
+   if(group.length<3)continue;
+   const first=group[0],batch=new THREE.InstancedMesh(first.geometry,first.material,group.length);
+   batch.castShadow=first.castShadow;batch.receiveShadow=first.receiveShadow;
+   group.forEach((item,i)=>{item.updateMatrix();batch.setMatrixAt(i,item.matrix);world.remove(item);});
+   batch.computeBoundingSphere();world.add(batch);
  }
  return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.quaternion.copy(a.base);a.mesh.rotateX(Math.sin(time*1.9+a.phase)*.17);}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
      const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.ball.rotation.z=-x*.055;a.ball.rotation.y=Math.sin(time*.825+a.phase)*.36;

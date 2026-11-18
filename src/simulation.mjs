@@ -1,4 +1,4 @@
-import {newRideState,rideFloor,advanceRides,approachingRide,collideRideEdge} from './ride-rules.mjs';
+import {CROSSING,newRideState,rideFloor,advanceRides,crossingInput,collideRideEdge} from './ride-rules.mjs';
 import {POP_BUMPERS,popBumperState,hexKind,HEX_LIFE,hexDeadline,carouselAngle} from './round-rules.mjs';
 import {makeRaceToys,toyFloor,grabBlock,updateBlocks,collideRaceToys,toyBotInput} from './race-toys.mjs';
 import {tryMantle,updateMantle} from './mantle.mjs';
@@ -31,11 +31,11 @@ export const ROUND_INFO = [
   {name:'Honeycomb Heights', type:'FINAL', subtitle:'Three honeycomb terraces. One golden crown.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
 export const RACE_FINISH=212;
-export const RACE_CHECKPOINTS=[40,79,106,115,165,186,208];
-export const GAPS=[[34,37.5],[72,76],[110,113.5],[180,184]];
-export const TRACKS=[[-15,34],[37.5,72],[76,110],[113.5,180],[184,224]];
+export const RACE_CHECKPOINTS=[40,62.5,81,106,115,165,186,208];
+export const GAPS=[[34,37.5],[CROSSING.takeoff,CROSSING.landing],[110,113.5],[180,184]];
+export const TRACKS=[[-15,34],[37.5,CROSSING.takeoff],[CROSSING.landing,110],[113.5,180],[184,224]];
 // Collision and visible ramp geometry share this profile.
-export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,65,4,8,28],[65,72,8,8,28],[76,110,8,8,30],[113.5,137,8,8,30],[137,163,8,20,28],[163,180,20,20,30],[184,197,7,7,30],[197,207,7,11,28],[207,224,11,11,30]];
+export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,63,4,8,28],[63,CROSSING.takeoff,8,8,28],[CROSSING.landing,110,8,8,30],[113.5,137,8,8,30],[137,163,8,20,28],[163,180,20,20,30],[184,197,7,7,30],[197,207,7,11,28],[207,224,11,11,30]];
 export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(s)return s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]);return PROFILE.findLast(p=>z>p[1])?.[3]??0;}
 export const LAUNCHERS=[{x:-8,z:117,r:1.65},{x:8,z:117,r:1.65}];
 export const PENDULUMS=[{z:126,phase:0}];
@@ -87,14 +87,14 @@ export class Match {
       ids.forEach((id,i)=>{const angle=i/ids.length*Math.PI*2,x=Math.sin(angle)*12,z=Math.cos(angle)*12;available.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));const choice=available.findIndex(t=>this.startPads.every(p=>Math.hypot(p.x-t.x,p.z-t.z)>3.2));const tile=available.splice(choice<0?0:choice,1)[0];this.startPads.push({id,x:tile.x,z:tile.z,y:13,active:true});Object.assign(this.beans[id],{x:tile.x,z:tile.z,y:13,angle:angle+Math.PI});});
     }
     for(const b of this.participants)Object.assign(b,{pushLane:null,pushing:0,reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,pickupCooldown:0,buildDone:false,buildBlock:null,buildBase:null,climbBase:null,mantle:null,mantleCooldown:0,bodyCooldown:0,impactCooldown:0,bump:0});
-    for(const b of this.participants)Object.assign(b,{startDelay:b.style.startDelay,steerX:0,chosenDoor:null,roamUntil:0,holdUntil:0,orbitRadius:5+b.bravery*4});
+    for(const b of this.participants)Object.assign(b,{startDelay:b.style.startDelay,steerX:0,chosenDoor:null,crossingRoute:null,roamUntil:0,holdUntil:0,orbitRadius:5+b.bravery*4});
     if(index===0)Object.assign(this,makeRaceToys(this.random,trackHeight));
   }
   start(){if(this.phase==='intro')this.phase='countdown';}
   next(){if(this.phase!=='results'||this.round===2)return;this.survivors=[...this.qualified];this.beginRound(this.round+1);}
   groundAt(x,z){
-    for(const s of PROFILE)if(z>=s[0]&&z<=s[1]&&Math.abs(x)<=s[4]/2)return {y:trackHeight(z)};
-    if(z>=72&&z<=76&&Math.abs(x-Math.sin(this.time*1.4)*6)<2.3)return {y:8};return null;
+    for(const [start,end,low,high,width] of PROFILE)if(z>=start&&z<=end&&Math.abs(x)<=width/2)return {y:low+(high-low)*(z-start)/(end-start)};
+    return null;
   }
   floorAt(x,z,oldY=100){
     if(this.round===0){const ground=this.groundAt(x,z),toy=toyFloor(this,x,z,oldY);const ride=rideFloor(this.rides,x,z,oldY);if(ride&&(!ground||ride.y>ground.y))return ride;return toy&&(!ground||toy.y>ground.y)?toy:ground;}
@@ -132,13 +132,14 @@ export class Match {
     else {this.winner=this.active[0]?.id??this.eliminated.at(-1);if(this.winner!==undefined){const b=this.beans[this.winner];b.alive=true;this.qualify(b);}}
     this.phase='results';this.emit('roundEnd',{round:this.round});
   }
-  botInput(b,dt){
+  botInput(b,dt,crowd=this.active){
     b.think-=dt;b.hesitate=Math.max(0,(b.hesitate||0)-dt);
-    const style=b.style,crowd=this.active,lookAhead=.18+style.reaction*.35;
+    const style=b.style,lookAhead=.18+style.reaction*.35;
     if(b.startDelay>0){b.startDelay-=dt;return {x:0,z:0};}
     const beamDistance=(s,time,x,z)=>{const a=time*s.speed;return {across:Math.abs((x-s.x)*-Math.sin(a)+(z-s.z)*Math.cos(a)),along:Math.abs((x-s.x)*Math.cos(a)+(z-s.z)*Math.sin(a))};};
     if(this.round===0){
-      const toyMove=toyBotInput(this,b);if(toyMove)return toyMove;
+      const crossingMove=crossingInput(this,b,crowd);if(crossingMove)return crossingMove;
+      const toyMove=toyBotInput(this,b,crowd);if(toyMove)return toyMove;
       if(b.think<=0){
         b.think=style.reaction*(.85+this.random()*.3);
         let best=b.x,bestScore=-Infinity;
@@ -171,7 +172,7 @@ export class Match {
       const move={x:b.steerX,z:b.hesitate>0?.4:pace};
       const gap=GAPS.find(([start])=>start>b.z&&start-b.z<1.45);
       const hazard=SWEEPERS.some(s=>{const d=beamDistance(s,this.time+lookAhead,b.x+b.vx*lookAhead,b.z+b.vz*lookAhead);return d.across<.9&&d.along<s.length/2&&Math.abs(trackHeight(s.z)-b.y)<.2;});
-      if(b.grounded&&b.stun<=0&&(gap||hazard||approachingRide(b))&&this.random()<b.skill)this.jump(b);
+      if(b.grounded&&b.stun<=0&&(gap||hazard)&&this.random()<b.skill)this.jump(b);
       if(GAPS.some(([a,end])=>b.z>a-.1&&b.z<end)&&!b.grounded&&b.y>trackHeight(b.z)+.65&&b.cooldown<=0)this.dive(b,move.x*.2,1);
       const clear=SWEEPERS.every(s=>Math.abs(s.z-b.z)>7)&&BUMPERS.every(o=>dist(o,b)>6)&&GAPS.every(([a,end])=>b.z>end+1||a-b.z>10);
       if(b.grounded&&clear&&b.cooldown<=0&&b.bravery>.6&&this.random()<.004)this.dive(b,move.x*.2,1);
@@ -236,7 +237,7 @@ export class Match {
       if(updateMantle(this,b,dt))continue;
       b.pushing=Math.max(0,b.pushing-dt);b.reaction=Math.max(0,(b.reaction||0)-dt);b.bodyCooldown=Math.max(0,b.bodyCooldown-dt);b.impactCooldown=Math.max(0,b.impactCooldown-dt);b.bump=Math.max(0,b.bump-dt);
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);b.bounceCooldown=Math.max(0,(b.bounceCooldown||0)-dt);
-      const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt);
+      const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt,participants);
       if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive){if(Math.hypot(move.x,move.z)<.1&&Number.isFinite(input.cameraHeading))b.angle=input.cameraHeading;this.dive(b,Math.sin(b.angle),Math.cos(b.angle));}
         const usingBlock=this.round===0&&grabBlock(this,b,!!input.grab);if(input.grab&&!usingBlock&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
       let len=Math.hypot(move.x,move.z);if(len>1){move.x/=len;move.z/=len;len=1;}

@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import {softCylinder,softBox} from './soft-shapes.mjs';
+import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 const sphere=new THREE.SphereGeometry(1,48,32),cylinder=new THREE.CylinderGeometry(1,1,1,48),ring=new THREE.TorusGeometry(1,.08,16,64);
 const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,20,48);
 // Each row is the center, width and depth of an elliptical cross-section.
@@ -53,9 +54,14 @@ const footRings = [
 ];
 const mittenGeometry = moldedLimb(mittenRings,32,30,true);
 const footGeometry = moldedLimb(footRings,32,30);
-mittenGeometry.userData.lowDetail = moldedLimb(mittenRings,16,16,true);
-footGeometry.userData.lowDetail = moldedLimb(footRings,16,16);
-const lowBody=new THREE.CapsuleGeometry(.57,.68,8,20),lowSphere=new THREE.SphereGeometry(1,16,12),lowCap=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);
+mittenGeometry.userData.lowDetail = moldedLimb(mittenRings,12,12,true);
+footGeometry.userData.lowDetail = moldedLimb(footRings,12,10);
+// Instanced transforms must keep positive determinants. Mirror the mitten
+// once and reverse its winding so both hands still receive the same light.
+const leftMitten=mittenGeometry.userData.lowDetail.clone().scale(-1,1,1);
+const leftIndices=leftMitten.index.array;
+for(let i=0;i<leftIndices.length;i+=3){const first=leftIndices[i];leftIndices[i]=leftIndices[i+1];leftIndices[i+1]=first;}
+const lowBody=new THREE.CapsuleGeometry(.57,.68,6,20),lowSphere=new THREE.SphereGeometry(1,12,8),lowCap=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);
 const capGeometry=new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2);
 const cone=new THREE.ConeGeometry(1,1,24);const cache=new Map(),patterns=new Map();
 const accessoryGeometries=new Map();
@@ -63,11 +69,11 @@ function accessoryGeometry(key,create){if(!accessoryGeometries.has(key)){const g
 function profileGeometry(key,points){return accessoryGeometry(key,()=>{
  const curve=new THREE.CatmullRomCurve3(points.map(([r,y])=>new THREE.Vector3(r,y,0)),false,'centripetal');
  const profile=curve.getPoints(64).map(p=>new THREE.Vector2(Math.max(0,p.x),p.y)),g=new THREE.LatheGeometry(profile,64);
- const low=new THREE.LatheGeometry(curve.getPoints(32).map(p=>new THREE.Vector2(Math.max(0,p.x),p.y)),32);low.userData.shared=true;
+ const low=new THREE.LatheGeometry(curve.getPoints(12).map(p=>new THREE.Vector2(Math.max(0,p.x),p.y)),20);low.userData.shared=true;
  g.userData.profile=profile;g.userData.lowDetail=low;return g;
 });}
 function tubeGeometry(key,points,r=.012){return accessoryGeometry(key,()=>{
- const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),g=new THREE.TubeGeometry(curve,64,r,8,false),low=new THREE.TubeGeometry(curve,32,r,6,false);low.userData.shared=true;g.userData.lowDetail=low;return g;
+ const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),g=new THREE.TubeGeometry(curve,64,r,8,false),low=new THREE.TubeGeometry(curve,20,r,5,false);low.userData.shared=true;g.userData.lowDetail=low;return g;
 });}
 function profileRadius(geometry,y){const points=geometry.userData.profile;for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(y>=a.y&&y<=b.y)return THREE.MathUtils.lerp(a.x,b.x,(y-a.y)/(b.y-a.y||1));}return points.at(-1).x;}
 // Open lower rims surround the capsule; a hidden bottom disk would slice through it.
@@ -81,8 +87,11 @@ const crownCuff=profileGeometry('crown-cuff-v13',[[.535,-.145],[.58,-.145],[.62,
 const brimGeometry=accessoryGeometry('cap-brim-v13',()=>{
  // The rear arc wraps the front of the dome instead of cutting across its center.
  const shape=new THREE.Shape();shape.moveTo(-.46,.33);shape.bezierCurveTo(-.57,.52,-.49,.75,-.26,.82);shape.bezierCurveTo(-.1,.87,.1,.87,.26,.82);shape.bezierCurveTo(.49,.75,.57,.52,.46,.33);shape.quadraticCurveTo(0,.71,-.46,.33);
- const g=new THREE.ExtrudeGeometry(shape,{depth:.04,bevelEnabled:true,bevelThickness:.024,bevelSize:.025,bevelSegments:7,steps:1,curveSegments:40});g.rotateX(Math.PI/2);
- const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,p.getY(i)+.045*(1-(x/.56)**2)-.07*Math.max(0,(z-.5)/.4));}p.needsUpdate=true;g.computeVertexNormals();return g;
+ const curvedBill=(bevelSegments,curveSegments)=>{
+  const g=new THREE.ExtrudeGeometry(shape,{depth:.04,bevelEnabled:true,bevelThickness:.024,bevelSize:.025,bevelSegments,steps:1,curveSegments});g.rotateX(Math.PI/2);
+  const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,p.getY(i)+.045*(1-(x/.56)**2)-.07*Math.max(0,(z-.5)/.4));}g.computeVertexNormals();return g;
+ };
+ const geometry=curvedBill(7,40);geometry.userData.lowDetail=curvedBill(2,7);return geometry;
 });
 let textureAnisotropy=1;
 export function configureCharacterTextures(maxAnisotropy=1){
@@ -112,7 +121,7 @@ function mat(color){if(!cache.has(color)){const m=new THREE.MeshPhysicalMaterial
 function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){if(geo===cylinder){geo=softCylinder(sx,sy);sz=sz/sx;sx=sy=1;}const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
 function star(c,x,y,size){c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?size*.43:size;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}c.closePath();c.fill();}
 function skin(look,isHero){
- const size=isHero?2048:512,key=[look.color,look.accent,look.pattern,size].join();
+ const size=isHero?2048:256,key=[look.color,look.accent,look.pattern,size].join();
  if(patterns.has(key)){const material=patterns.get(key);material.userData.references++;return material;}
  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;const c=canvas.getContext('2d');c.scale(size/256,size/256);c.fillStyle=look.color;c.fillRect(0,0,256,256);c.fillStyle=look.accent;
  switch(look.pattern){
@@ -132,6 +141,36 @@ function skin(look,isHero){
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;map.anisotropy=textureAnisotropy;
  const m=new THREE.MeshPhysicalMaterial({map,roughness:.46,metalness:0,clearcoat:.26,clearcoatRoughness:.35,sheen:.1,sheenColor:'#fff4eb',sheenRoughness:.8});m.userData={skinKey:key,references:1};patterns.set(key,m);return m;
 }
+const contactPlane=new THREE.PlaneGeometry(1.65,1.65);
+let contactMaterial;
+function contactShadow(){
+ if(!contactMaterial){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+  const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(32,32,4,32,32,31);
+  gradient.addColorStop(0,'rgba(45,45,80,.3)');gradient.addColorStop(1,'rgba(45,45,80,0)');ctx.fillStyle=gradient;ctx.fillRect(0,0,64,64);
+  contactMaterial=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false});
+ }
+ return contactMaterial;
+}
+
+function crowdGeometry(geometry){
+ if(geometry===sphere)return lowSphere;
+ if(geometry===bodyGeometry)return lowBody;
+ if(geometry===capGeometry)return lowCap;
+ if(geometry.userData.lowDetail)return geometry.userData.lowDetail;
+ if(geometry instanceof RoundedBoxGeometry){
+  const {width,height,depth,radius}=geometry.parameters;
+  geometry.userData.lowDetail=new RoundedBoxGeometry(width,height,depth,1,radius);
+ }else if(geometry.isBufferGeometry&&geometry.type==='LatheGeometry'){
+  const {points}=geometry.parameters;
+  // Two samples per fillet keep the top and side tangent at race distance.
+  const arc=(points.length-4)/2,half=Math.round(arc/2);
+  const profile=[points[0],points[1],points[1+half],points[1+arc],points[2+arc],points[2+arc+half],points[2+arc*2],points.at(-1)];
+  geometry.userData.lowDetail=new THREE.LatheGeometry(profile,20);
+ }
+ return geometry.userData.lowDetail||geometry;
+}
+
 export function createBean(look,isHero=false){
  // A small hierarchy: torso -> face/hat socket, shoulder pivots, hip pivots.
  const group=new THREE.Group(),pivot=new THREE.Group();group.add(pivot);
@@ -157,7 +196,7 @@ export function createBean(look,isHero=false){
  // Every accessory uses the same fitted head socket, including during a tumble.
  const accessory=new THREE.Group();accessory.scale.z=1.05;head.add(accessory);let propeller=null;
  const hat=look.hat||'none',accent=look.accent,cream='#fff2d8';
- const torus=(parent,color,x,y,z,r,thickness=.065)=>{const geo=accessoryGeometry(`trim:${r}:${thickness}`,()=>{const g=new THREE.TorusGeometry(r,thickness,16,64),low=new THREE.TorusGeometry(r,thickness,10,32);low.userData.shared=true;g.userData.lowDetail=low;return g;}),m=part(parent,geo,color,x,y,z);m.rotation.x=Math.PI/2;return m;};
+ const torus=(parent,color,x,y,z,r,thickness=.065)=>{const geo=accessoryGeometry(`trim:${r}:${thickness}`,()=>{const g=new THREE.TorusGeometry(r,thickness,16,64),low=new THREE.TorusGeometry(r,thickness,6,24);low.userData.shared=true;g.userData.lowDetail=low;return g;}),m=part(parent,geo,color,x,y,z);m.rotation.x=Math.PI/2;return m;};
  const badge=(parent,x,y,z,color=cream)=>{part(parent,softBox(.28,.24,.075,.075),color,x,y,z);const mark=part(parent,softBox(.06,.13,.045,.025),accent,x,y,z+.05);mark.rotation.z=-.3;};
  const paddedBand=(color,y=1.85,r=.56)=>torus(accessory,color,0,y,0,r,.075);
  if(hat==='cap'||hat==='propeller'){
@@ -165,7 +204,7 @@ export function createBean(look,isHero=false){
    part(accessory,baseballShell,accent,0,1.78,0);torus(accessory,accent,0,1.80,0,.547,.035);
    part(accessory,brimGeometry,accent,0,1.84,0);
    const seamColor=new THREE.Color(accent).lerp(new THREE.Color(cream),.28).getStyle();
-   for(let i=0;i<6;i++){const a=i*Math.PI/3,points=Array.from({length:28},(_,j)=>{const y=.04+j/27*.448,r=profileRadius(baseballShell,y)+.005;return[Math.sin(a)*r,1.78+y,Math.cos(a)*r];});const seam=part(accessory,tubeGeometry('cap-panel-v13:'+i,points,.008),seamColor,0,0,0);seam.userData.noShadow=true;}
+   if(isHero)for(let i=0;i<6;i++){const a=i*Math.PI/3,points=Array.from({length:28},(_,j)=>{const y=.04+j/27*.448,r=profileRadius(baseballShell,y)+.005;return[Math.sin(a)*r,1.78+y,Math.cos(a)*r];});const seam=part(accessory,tubeGeometry('cap-panel-v13:'+i,points,.008),seamColor,0,0,0);seam.userData.noShadow=true;}
    const capBadge=new THREE.Group();capBadge.position.set(0,2.01,profileRadius(baseballShell,.23)+.016);capBadge.rotation.x=Math.atan((profileRadius(baseballShell,.24)-profileRadius(baseballShell,.22))/.02);accessory.add(capBadge);
    part(capBadge,softBox(.17,.13,.035,.03),cream,0,0,0);
    const emblem=part(capBadge,softBox(.04,.075,.023,.016),look.color,0,0,.026);emblem.rotation.z=-.25;
@@ -179,12 +218,12 @@ export function createBean(look,isHero=false){
    part(accessory,knitShell,accent,0,1.74,0);
    part(accessory,softCylinder(.62,.25),look.color,0,1.86,0);paddedBand(accent,1.98,.574);torus(accessory,accent,0,1.78,0,.60,.065);
    // Broad knitted ribs read at gameplay distance, with no thin wire detailing.
-   for(let i=0;i<10;i++){const a=i*Math.PI/5,points=Array.from({length:28},(_,j)=>{const y=.23+j/27*.46,r=profileRadius(knitShell,y)+.01;return[Math.sin(a)*r,1.74+y,Math.cos(a)*r];});const rib=part(accessory,tubeGeometry('knit-rib-v13:'+i,points,.018),accent,0,0,0);rib.userData.noShadow=true;}
+   if(isHero)for(let i=0;i<10;i++){const a=i*Math.PI/5,points=Array.from({length:28},(_,j)=>{const y=.23+j/27*.46,r=profileRadius(knitShell,y)+.01;return[Math.sin(a)*r,1.74+y,Math.cos(a)*r];});const rib=part(accessory,tubeGeometry('knit-rib-v13:'+i,points,.018),accent,0,0,0);rib.userData.noShadow=true;}
    part(accessory,sphere,cream,.025,2.54,0,.21,.21,.21);badge(accessory,0,1.86,.627);
  }else if(hat==='crown'){
    // A padded toy crown: five fat rounded lobes embedded into a broad cuff.
    part(accessory,crownCuff,'#ffcd51',0,1.9,0);torus(accessory,'#ffeaa2',0,1.82,0,.575,.065);
-   const lobe=accessoryGeometry('crown-lobe-v13',()=>{const shape=new THREE.Shape();shape.moveTo(-.22,0);shape.bezierCurveTo(-.24,.2,-.13,.3,-.1,.46);shape.quadraticCurveTo(0,.65,.1,.46);shape.bezierCurveTo(.13,.3,.24,.2,.22,0);shape.closePath();const g=new THREE.ExtrudeGeometry(shape,{depth:.16,bevelEnabled:true,bevelSize:.055,bevelThickness:.05,bevelSegments:6,steps:1,curveSegments:24});g.translate(0,0,-.08);return g;});
+   const lobe=accessoryGeometry('crown-lobe-v13',()=>{const shape=new THREE.Shape();shape.moveTo(-.22,0);shape.bezierCurveTo(-.24,.2,-.13,.3,-.1,.46);shape.quadraticCurveTo(0,.65,.1,.46);shape.bezierCurveTo(.13,.3,.24,.2,.22,0);shape.closePath();const lobeShape=(bevelSegments,curveSegments)=>new THREE.ExtrudeGeometry(shape,{depth:.16,bevelEnabled:true,bevelSize:.055,bevelThickness:.05,bevelSegments,steps:1,curveSegments}).translate(0,0,-.08);const g=lobeShape(6,24);g.userData.lowDetail=lobeShape(2,5);return g;});
    for(let i=0;i<5;i++){const a=i*Math.PI*2/5,p=part(accessory,lobe,'#ffdb71',Math.sin(a)*.47,1.98,Math.cos(a)*.47);p.rotation.y=a;part(accessory,sphere,accent,Math.sin(a)*.605,1.93,Math.cos(a)*.605,.105,.115,.1);}
  }else if(hat==='party'){
    part(accessory,partyShell,accent,0,1.78,0);torus(accessory,cream,0,1.81,0,.55,.05);
@@ -215,10 +254,7 @@ export function createBean(look,isHero=false){
  // Give the headwear a little damped heft around its attachment, not the feet.
  for(const child of accessory.children)child.position.y-=1.85;
  accessory.position.y=1.85;
- const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=64;const sc=shadowCanvas.getContext('2d');
- const gradient=sc.createRadialGradient(32,32,4,32,32,31);gradient.addColorStop(0,'rgba(45,45,80,.3)');gradient.addColorStop(1,'rgba(45,45,80,0)');sc.fillStyle=gradient;sc.fillRect(0,0,64,64);
- const shadowMat=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false});
- const shadow=part(group,new THREE.PlaneGeometry(1.65,1.65),shadowMat,0,.025,0);shadow.rotation.x=-Math.PI/2;
+ const shadow=part(group,contactPlane,contactShadow(),0,.025,0);shadow.rotation.x=-Math.PI/2;
  const silhouette=[];let silhouetteMaterial=null;
  if(isHero){
    silhouetteMaterial=new THREE.MeshBasicMaterial({color:'#b6b4c5',transparent:true,opacity:.72,depthTest:false,depthWrite:false});
@@ -227,13 +263,24 @@ export function createBean(look,isHero=false){
  pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial){o.castShadow=isHero&&!o.userData.noShadow;o.receiveShadow=true;}});
  face.castShadow=false;faceBorder.castShadow=false;eyes.forEach(eye=>eye.traverse(o=>{o.castShadow=false;}));
  const shadowCasters=[];pivot.traverse(o=>{if(o.isMesh&&o.material!==silhouetteMaterial&&o!==face&&o!==faceBorder&&!eyes.some(eye=>o===eye||o.parent===eye)&&!o.userData.noShadow&&!o.material.transparent)shadowCasters.push(o);});
- if(!isHero)pivot.traverse(o=>{if(o.geometry===sphere)o.geometry=lowSphere;else if(o.geometry===bodyGeometry)o.geometry=lowBody;else if(o.geometry===capGeometry)o.geometry=lowCap;else if(o.geometry?.userData.lowDetail)o.geometry=o.geometry.userData.lowDetail;});
+ if(!isHero){
+  const joints=new Set([pivot,accessory,propeller,...arms,...legs,...eyes]);
+  pivot.traverse(o=>{
+   if(o.isMesh){
+    if(o.geometry===mittenGeometry&&o.scale.x<0){o.geometry=leftMitten;o.scale.x=1;}
+    else o.geometry=crowdGeometry(o.geometry);
+   }
+   // Seams, badges and every other rigid piece keep their local transform
+   // as the animated joints above them turn, blink, or tumble.
+   if(!joints.has(o)){o.updateMatrix();o.matrixAutoUpdate=false;}
+  });
+ }
  group.userData={pivot,head,arms,legs,feet,eyes,shadow,body,face,accessory,propeller,silhouette,silhouetteMaterial,shadowCasters,blinkOffset:Math.random()*5};return group;
 }
 export function disposeBean(bean){
  const d=bean.userData;if(d.disposed)return;d.disposed=true;
  const material=d.body.material;if(--material.userData.references===0){patterns.delete(material.userData.skinKey);material.map.dispose();material.dispose();}
- d.shadow.geometry.dispose();d.shadow.material.map.dispose();d.shadow.material.dispose();d.silhouetteMaterial?.dispose();
+ d.silhouetteMaterial?.dispose();
 }
 export function animateBeanExtra(model,time,speed=0,state={},dt=1/60){
  const d=model.userData,blend=1-Math.exp(-dt*28),blink=(time+d.blinkOffset)%4.3,hit=state.stun>0||(state.reactionKind==='hit'&&state.reaction>.4),shut=hit||blink<.13,air=state.grounded===false;

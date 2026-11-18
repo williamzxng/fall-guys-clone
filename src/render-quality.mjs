@@ -1,7 +1,38 @@
-export function renderScale(quality,studio,width,height,dpr=1){
- if(quality!=='high')return 1;
- const desired=Math.min(2,Math.max(dpr,studio?1.5:1.25));
- // Supersample the small studio scenes, while retaining native pixels on large screens.
- const budget=Math.sqrt((studio?9000000:6500000)/Math.max(1,width*height));
- return Math.max(1,Math.min(desired,budget));
+export function renderScale(quality, studio, width, height, dpr = 1, adaptive = 1) {
+  const pixels = Math.max(1, width * height);
+  const target = quality === 'low' ? 1 : studio ? Math.max(1.35, dpr) : Math.max(1, dpr);
+  const budget = quality === 'low' ? 1350000 : studio ? 4200000 : quality === 'high' ? 3600000 : 2400000;
+  const ratio = Math.min(2, target, Math.sqrt(budget / pixels));
+  return Math.max(.5, ratio * (quality === 'auto' && !studio ? adaptive : 1));
+}
+
+// Change the 3D resolution only after a sustained slowdown. Controls and HTML
+// keep their native timing and resolution. Use longer windows to restore detail.
+export class FrameBudget {
+  scale = 1;
+  elapsed = 0;
+  frames = 0;
+  fastWindows = 0;
+
+  sample(seconds) {
+    if (!(seconds > 0 && seconds < .5)) return false;
+    this.elapsed += seconds;
+    this.frames++;
+    if (this.elapsed < 1.7 || this.frames < 10) return false;
+    const average = this.elapsed / this.frames;
+    this.elapsed = this.frames = 0;
+    const before = this.scale;
+    if (average > .027) {
+      this.fastWindows = 0;
+      this.scale = Math.max(.72, this.scale - .14);
+    } else if (average < .018) {
+      if (++this.fastWindows >= 4) {
+        this.scale = Math.min(1, this.scale + .14);
+        this.fastWindows = 0;
+      }
+    } else {
+      this.fastWindows = 0;
+    }
+    return this.scale !== before;
+  }
 }

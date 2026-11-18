@@ -12,8 +12,11 @@ export function makeRaceToys(random,ground){
  const blocks=BUILD_LANES.map((x,id)=>({id,x,z:84,y:ground(84),vx:0,vy:0,vz:0,heldBy:null,home:{x,z:84},push:0,settled:0,docked:false,dx:0,dz:0}));return {doors,blocks};
 }
 export function toyFloor(match,x,z,ceiling){
- let best=null;const base=match.groundAt(x,z);
- if(base&&Math.abs(x)<STACK_ZONE.halfWidth&&z>=STACK_ZONE.front&&z<=STACK_ZONE.back&&base.y+STACK_ZONE.height<=ceiling+.12)best={y:base.y+STACK_ZONE.height,kind:'ledge'};
+ let best=null;
+ if(Math.abs(x)<STACK_ZONE.halfWidth&&z>=STACK_ZONE.front&&z<=STACK_ZONE.back){
+  const base=match.groundAt(x,z);
+  if(base&&base.y+STACK_ZONE.height<=ceiling+.12)best={y:base.y+STACK_ZONE.height,kind:'ledge'};
+ }
  for(const p of match.blocks){const top=p.y+BLOCK_HEIGHT;if(top<=ceiling+.12&&Math.abs(x-p.x)<=BLOCK_SIZE/2+.04&&Math.abs(z-p.z)<=BLOCK_SIZE/2+.04&&(!best||top>best.y))best={y:top,kind:'block',block:p};}return best;
 }
 export function pushCandidate(match,b){return match.blocks.filter(p=>distance(p,b)<GRAB_RANGE&&Math.abs(p.y-b.y)<.6).sort((a,c)=>distance(a,b)-distance(c,b))[0]??null;}
@@ -53,11 +56,11 @@ export function collideRaceToys(match,b,old,radius){
 }
 
 const steer=(b,x,z)=>{const dx=x-b.x,dz=z-b.z,d=Math.hypot(dx,dz);return {x:dx/Math.max(.65,d),z:dz/Math.max(.65,d)};};
-export function toyBotInput(match,b){
+export function toyBotInput(match,b,crowd=match.active){
  if(b.z<77||b.z>108)return null;
  if(b.z>STACK_ZONE.back||b.y>=8+STACK_ZONE.height-.1&&b.z>93.5)return {x:0,z:1};
  let p=match.blocks[b.pushLane];
- if(!p){const scores=match.blocks.map(p=>({p,score:distance(p,b)+match.active.filter(o=>o!==b&&o.pushLane===p.id&&o.z<94).length*.65-(p.docked?2:0)}));scores.sort((a,c)=>a.score-c.score);p=scores[0].p;b.pushLane=p.id;}
+ if(!p){const scores=match.blocks.map(p=>({p,score:distance(p,b)+crowd.filter(o=>o!==b&&o.pushLane===p.id&&o.z<94).length*.65-(p.docked?2:0)}));scores.sort((a,c)=>a.score-c.score);p=scores[0].p;b.pushLane=p.id;}
  const front=p.z-BLOCK_SIZE/2;
  if(!p.docked){
   // Queue behind the block, spread hands across its broad face, then walk it to the wall.
