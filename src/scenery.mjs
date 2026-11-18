@@ -302,15 +302,23 @@ export function buildScenery(c,round){
    for(const [dx,dy,dz,s] of [[-4,0,0,3],[0,1.4,0,4.1],[4.2,.1,0,3.1],[-1.6,-.65,1,3.3],[2.2,-.5,1,2.6]]){const puff=sphere('#fffef5',dx,dy,dz,s,s*.78,s*.72,cloud);puff.receiveShadow=false;puff.castShadow=false;}animated.push({kind:'cloud',mesh:cloud,x});
  }
  const detailGeometry=new THREE.SphereGeometry(1,10,7);
- for(const [color,puffs] of batches){
-   for(const large of [false,true]){
-     const members=puffs.filter(p=>(Math.max(p.sx,p.sy,p.sz)>4)===large);
-     if(!members.length)continue;
-     const instances=new THREE.InstancedMesh(large?geometries.sphere:detailGeometry,foamMaterial(color,.88),members.length);
-     instances.receiveShadow=true;
-     members.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});
-     instances.computeBoundingSphere();world.add(instances);
-   }
+ // Group the distant landscape by location and size. Instance colors let a
+ // whole hillside, including its flowers and trees, share a draw.
+ const landscape=new Map();
+ for(const [color,puffs] of batches)for(const p of puffs){
+   const large=Math.max(p.sx,p.sy,p.sz)>4;
+   const key=[large,Math.floor(p.x/64),Math.floor(p.z/80)].join('/');
+   if(!landscape.has(key))landscape.set(key,{large,members:[]});
+   landscape.get(key).members.push({p,color});
+ }
+ const tint=new THREE.Color(),landscapeMaterial=foamMaterial('#ffffff',.88);
+ for(const {large,members} of landscape.values()){
+   const instances=new THREE.InstancedMesh(large?geometries.sphere:detailGeometry,landscapeMaterial,members.length);
+   members.forEach(({p,color},i)=>{
+     transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();
+     instances.setMatrixAt(i,transform.matrix);instances.setColorAt(i,tint.set(color));
+   });
+   instances.computeBoundingSphere();world.add(instances);
  }
  const moving=new Set(animated.flatMap(a=>a.ball?[a.mesh,a.ball]:[a.mesh]));
  combineFixtures(world,world.children.slice(firstSceneryChild),moving);

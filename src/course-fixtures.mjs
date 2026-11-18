@@ -1,16 +1,38 @@
 import * as THREE from './vendor/three.module.js';
+import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 
 // Bake opaque, untextured pieces into spatially grouped vertex-colored meshes.
 // Each moving group keeps its own coordinate system, so wheels and pennants
 // still animate independently. Printed surfaces retain their original materials.
 const finish = new THREE.MeshPhongMaterial({vertexColors:true,shininess:22,specular:0x242435});
-const reducedSphere = new THREE.SphereGeometry(1,16,10);
+const reducedSphere = new THREE.SphereGeometry(1,14,8);
+const reducedRings = new WeakMap();
+const reducedBoxes = new WeakMap();
 const slimLathe = new WeakMap();
 
 function fixtureGeometry(source) {
   if(source.type==='SphereGeometry' && source.parameters.radius===1)return reducedSphere;
+  if(source instanceof RoundedBoxGeometry){
+    if(!reducedBoxes.has(source)){
+      const {width,height,depth,radius}=source.parameters;
+      reducedBoxes.set(source,new RoundedBoxGeometry(width,height,depth,1,radius));
+    }
+    return reducedBoxes.get(source);
+  }
+  if(source.type==='TorusGeometry' && source.parameters.tubularSegments>36){
+    if(!reducedRings.has(source)){
+      const {radius,tube,arc}=source.parameters;
+      reducedRings.set(source,new THREE.TorusGeometry(radius,tube,8,36,arc));
+    }
+    return reducedRings.get(source);
+  }
   if(source.type==='LatheGeometry' && source.parameters.segments>=28 && source.parameters.points.length<=12){
-    if(!slimLathe.has(source))slimLathe.set(source,new THREE.LatheGeometry(source.parameters.points,20));
+    if(!slimLathe.has(source)){
+      const points=source.parameters.points;
+      const profile=points.length===12?[0,1,3,5,6,8,10,11].map(i=>points[i]):points;
+      const radius=Math.max(...profile.map(p=>p.x));
+      slimLathe.set(source,new THREE.LatheGeometry(profile,radius<.4?12:20));
+    }
     return slimLathe.get(source);
   }
   return source;

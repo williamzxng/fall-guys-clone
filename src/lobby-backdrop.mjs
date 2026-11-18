@@ -87,10 +87,68 @@ function groundingShadow(){
   return geometry;
 }
 
+function addMintLoop(world,mesh){
+  const mount=new THREE.Group();
+  mount.rotation.y=.32;
+  mount.position.z=-.04;
+  world.add(mount);
+  const halfWidth=1.92,straight=3.53,back=-.87;
+  const length=straight*2+Math.PI*halfWidth;
+  class LoopCurve extends THREE.Curve {
+    getPoint(t,out=new THREE.Vector3()){
+      const s=t*length;
+      if(s<straight)return out.set(-halfWidth,s,back);
+      if(s>length-straight)return out.set(halfWidth,length-s,back);
+      const angle=(s-straight)/halfWidth;
+      return out.set(-Math.cos(angle)*halfWidth,straight+Math.sin(angle)*halfWidth,back);
+    }
+  }
+  const tube=new THREE.TubeGeometry(new LoopCurve(),72,.14,24,false);
+  const tint=new THREE.Color(),mint=new THREE.Color('#41cbb5'),piping=new THREE.Color('#c5ffdf');
+  const colors=[],normals=tube.attributes.normal;
+  for(let i=0;i<normals.count;i++){
+    // A narrow inset stripe follows the front of the molded loop in one surface.
+    const stripe=THREE.MathUtils.smoothstep(normals.getZ(i),.95,.991);
+    tint.copy(mint).lerp(piping,stripe);
+    colors.push(tint.r,tint.g,tint.b);
+  }
+  tube.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  const finish=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.35});
+  const loop=mesh(tube,finish,0,0,0,1,1,1,mount);
+  loop.userData.ownedMaterial=true;
+  loop.castShadow=false;
+
+  const profile=[
+    [.28,-.112,'#865692'],[.29,-.069,'#865692'],[.28,-.036,'#ffc56c'],
+    [.20,-.02,'#ffd991'],[.195,.16,'#e6a54d'],[.19,.194,'#ffe29f'],[.13,.194,'#ffd065']
+  ];
+  const segments=24;
+  const sockets=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),segments);
+  const socketColors=[];
+  for(let i=0;i<=segments;i++)for(const [, ,color] of profile){
+    tint.set(color);socketColors.push(tint.r,tint.g,tint.b);
+  }
+  sockets.setAttribute('color',new THREE.Float32BufferAttribute(socketColors,3));
+  const collars=new THREE.InstancedMesh(sockets,finish,2);
+  const fasteners=new THREE.InstancedMesh(new THREE.CylinderGeometry(.047,.047,.03,6),
+    new THREE.MeshStandardMaterial({color:'#fff2c1',metalness:.3,roughness:.38}),2);
+  fasteners.userData.ownedMaterial=true;
+  const bolt=new THREE.Object3D();
+  bolt.rotation.x=Math.PI/2;
+  for(let i=0;i<2;i++){
+    const x=i===0?-halfWidth:halfWidth;
+    collars.setMatrixAt(i,new THREE.Matrix4().makeTranslation(x,0,back));
+    bolt.position.set(x,.077,back+.19);bolt.updateMatrix();
+    fasteners.setMatrixAt(i,bolt.matrix);
+  }
+  mount.add(collars,fasteners);
+}
+
 export function buildWardrobeStage({world,mesh}){
   const shell=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.43});
   const plinth=mesh(moldedPodium(),shell,0,0,0);
   plinth.userData.ownedMaterial=true;
+  addMintLoop(world,mesh);
   const shadowInk=new THREE.MeshBasicMaterial({color:'#4c2069',vertexColors:true,transparent:true,depthWrite:false,toneMapped:false});
   const softShadow=mesh(groundingShadow(),shadowInk,.16,-.777,-.21,3.75,3.04,1);
   softShadow.rotation.x=-Math.PI/2;

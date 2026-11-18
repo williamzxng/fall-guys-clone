@@ -14,6 +14,7 @@ import {checkerGeometry} from './checkerboard.mjs';
 import {honeyPrint, sectorPrint, setHoneyUVs, setSectorUVs} from './pad-print.mjs';
 import {puffClouds} from './puff-clouds.mjs';
 import {wardrobeIcons} from './wardrobe-icons.mjs';
+import {createCrownTrophy} from './crown-trophy.mjs';
 import {bindTurntable,buildWardrobeStage,lobbyBackdrop} from './lobby-backdrop.mjs';
 import {renderScale,FrameBudget} from './render-quality.mjs';
 import {buildCelebration} from './celebration.mjs';
@@ -46,13 +47,14 @@ const previousPosition=new Float32Array(60*3);
 let canInterpolate=false,previousCameraId=-1;
 const previousAnchor=new THREE.Vector3(), orbitGoal=new THREE.Vector3();
 let lastHudAt=-1,hudPhase='',shadowGroupAt=-1,detailedShadows=new Set();
-let lastShadowFrame=-1000,lastDetailAt=-10;
+let lastDetailAt=-10;
 const courseDetails=[];
 function showNearbyDetails(z) {
   if(!courseDetails.length)return;
   const full=preferences.quality==='high'||courseCard||tour;
   for(const item of courseDetails){
-    const near=full||Math.abs(item.z-z)<item.range;
+    const range=preferences.quality==='low'?item.lowRange:item.range;
+    const near=full||Math.abs(item.z-z)<range+(item.shown?6:0);
     if(near!==item.shown){item.shown=near;if(near)item.mesh.layers.enable(0);else item.mesh.layers.disable(0);}
   }
 }
@@ -117,7 +119,35 @@ function clearWorld(){
   if(world){const disposed=new Set();for(const child of world.children){if(child===beanGroup){child.traverse(o=>{if(o.userData.shadow)disposeBean(o);});continue;}child.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared&&!Object.values(geometries).includes(o.geometry)&&!disposed.has(o.geometry)){o.geometry.dispose();disposed.add(o.geometry);}if(o.material?.map?.isCanvasTexture&&o.material.type==='MeshBasicMaterial'){o.material.map.dispose();o.material.dispose();}});}scene.remove(world);}
   world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];scenery=null;raceProps=null;arenaProps=null;updateRides=null;particles.length=0;jumpTrails.clear();clouds=null;celebration=null;
 }
-function syncRenderQuality(){renderer.setPixelRatio(renderScale(preferences.quality,inLobby||victory,innerWidth,innerHeight,devicePixelRatio,frameBudget.scale));renderer.setSize(innerWidth,innerHeight);post?.mode(inLobby||victory);}
+// Moving the light in whole shadow texels keeps stationary receiver edges
+// stable as the camera follows a runner. The sun direction remains constant.
+const sunOffset=new THREE.Vector3(12,22,-8);
+const shadowRight=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunOffset).normalize();
+const shadowUp=new THREE.Vector3().crossVectors(sunOffset,shadowRight).normalize();
+function followSun(anchor){
+  const lightTarget=sunLight.target.position.copy(anchor);
+  const shadow=sunLight.shadow,step=2*shadow.camera.right/shadow.mapSize.x;
+  for(const axis of [shadowRight,shadowUp]){
+    const coordinate=anchor.dot(axis);
+    lightTarget.addScaledVector(axis,Math.round(coordinate/step)*step-coordinate);
+  }
+  sunLight.position.copy(lightTarget).add(sunOffset);
+}
+function fitShadows(){
+  if(!sunLight)return;
+  const studio=inLobby||victory,half=studio?(victory?6:4.5):15;
+  const shadow=sunLight.shadow;
+  const size=studio||preferences.quality==='high'?2048:1024;
+  if(shadow.mapSize.x!==size){
+    shadow.mapSize.set(size,size);
+    shadow.map?.dispose();
+    shadow.map=null;
+  }
+  Object.assign(shadow.camera,{left:-half,right:half,top:half,bottom:-half,near:.5,far:studio?40:78});
+  shadow.camera.updateProjectionMatrix();
+  shadow.normalBias=studio?.009:.022;shadow.bias=studio?-.00006:-.00008;
+}
+function syncRenderQuality(){fitShadows();renderer.setPixelRatio(renderScale(preferences.quality,inLobby||victory,innerWidth,innerHeight,devicePixelRatio,frameBudget.scale));renderer.setSize(innerWidth,innerHeight);post?.mode(inLobby||victory);}
 let previewAngle=.08,previewTarget=.08,previewLook='';
 function updatePreviewBean(){
   const key=[appearance.color,appearance.accent,appearance.pattern,appearance.hat].join('/');
@@ -215,9 +245,7 @@ function buildCourse(){
     for(let layer=0;layer<3;layer++){const rim=mesh(new THREE.TorusGeometry(20.3,.18,10,96),colors[layer],0,7.7-layer*4,0);rim.rotation.x=Math.PI/2;}
     const base=cylinder('#8c72ba',0,-10,0,80,1);
     for(let i=0;i<10;i++)addCloud(Math.sin(i)*25,1,Math.cos(i)*25,1.5);
-    const crown=new THREE.Group();world.add(crown);crown.position.set(0,17,0);crown.name='crown';
-    cylinder('#ffcf56',0,0,0,1.1,.4,crown);
-    for(let i=0;i<5;i++){const a=i*Math.PI*2/5;const tip=sphere('#ffe08a',Math.sin(a)*.8,.7,Math.cos(a)*.8,.24,.65,.24,crown);tip.rotation.z=-Math.sin(a)*.2;tip.rotation.x=Math.cos(a)*.2;sphere('#fff1bf',Math.sin(a)*.8,1.3,Math.cos(a)*.8,.15,.15,.15,crown);}
+    const crown=createCrownTrophy();crown.position.set(0,17,0);world.add(crown);
   }
   if(r>0)arenaProps=buildArenaProps({world,box,cylinder,sphere,mesh,material,makeText,geometries},match);
   scenery=buildScenery({world,mesh,box,sphere,cylinder,material,geometries,makeText},r);
@@ -231,7 +259,7 @@ function buildCourse(){
       if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
       const bounds=o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
       if(Math.abs(bounds.center.x)-bounds.radius<24&&bounds.radius<27){
-        courseDetails.push({mesh:o,z:bounds.center.z,range:bounds.radius+(bounds.radius<1.5?48:72),shown:true});
+        courseDetails.push({mesh:o,z:bounds.center.z,lowRange:bounds.radius+(bounds.radius<1.5?48:72),range:bounds.radius+(bounds.radius<1.5?120:240),shown:true});
       }
     }
     if(o.userData.fixtureBatch||o.material.transparent)return;
@@ -419,7 +447,7 @@ function updateCourse(dt){
     });
   }
   for(const ghost of modelMap.get(0)?.userData.silhouette??[])ghost.visible=target.id===0&&(obscured||sceneryOccluded);
-  if(sunLight){sunLight.position.set(target.x+12,target.y+22,target.z-8);sunLight.target.position.set(target.x,target.y,target.z);}
+  followSun(anchor);
   const marker=$('#playerMarker');const playerModel=modelMap.get(0);
   const v=new THREE.Vector3(match.player.x,match.player.y+2.15,match.player.z).project(camera);
   marker.classList.toggle('hidden',!playerModel?.visible||!match.survivors.includes(0)||v.z>1||Math.abs(v.x)>1||Math.abs(v.y)>1);
@@ -498,7 +526,6 @@ function frame(ms){
     if(victory)animateVictory(dt);
   }
   if(globalTime>toastUntil)$('#toast').classList.remove('show');
-  if(ms-lastShadowFrame>=((inLobby||victory)?31:62)||preferences.quality==='high'){renderer.shadowMap.needsUpdate=true;lastShadowFrame=ms;}
   crowdBatch?.sync(camera,modelMap.get(spectatorTarget().id));post.render();
 }
 function bindEvents(){
@@ -542,14 +569,14 @@ function bindEvents(){
   window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();syncRenderQuality();updateLobbyFraming();frameVictory();});window.addEventListener('scroll',updateLobbyFraming,{passive:true});
 }
 try{
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(renderScale(preferences.quality,true,innerWidth,innerHeight,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality!=='low';renderer.shadowMap.type=THREE.PCFShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=.96;$('#world').appendChild(renderer.domElement);
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(renderScale(preferences.quality,true,innerWidth,innerHeight,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality!=='low';renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=.96;$('#world').appendChild(renderer.domElement);
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.22,420);
-  scene.add(new THREE.HemisphereLight('#deefff','#b78cb8',.73));const sun=new THREE.DirectionalLight('#fff9f0',2.85);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:95});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;sun.shadow.bias=-.00005;sun.shadow.radius=1.1;sun.shadow.intensity=.95;scene.add(sun);scene.add(sun.target);
+  scene.add(new THREE.HemisphereLight('#deefff','#b78cb8',.73));const sun=new THREE.DirectionalLight('#fff9f0',2.85);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:95});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;sun.shadow.bias=-.00005;sun.shadow.radius=1.1;sun.shadow.intensity=.95;scene.add(sun);scene.add(sun.target);
   const studio=new THREE.Scene();studio.background=new THREE.Color('#c4e2ed');
   for(const [x,y,z,color,sx,sy] of [[-6,8,3,'#fff6df',10,8],[6,5,-4,'#e9f9ff',9,7],[0,10,0,'#ffffff',12,10]]){const panel=new THREE.Mesh(new THREE.PlaneGeometry(sx,sy),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));panel.position.set(x,y,z);panel.lookAt(0,1,0);studio.add(panel);}
   const pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(studio,.03);scene.environment=environment.texture;scene.environmentIntensity=.18;pmrem.dispose();studio.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
   const fill=new THREE.DirectionalLight('#d3ecff',.40);fill.position.set(-10,8,-10);scene.add(fill);
-  renderer.shadowMap.autoUpdate=false;
+  renderer.shadowMap.autoUpdate=true;
   configureCharacterTextures(renderer.capabilities.getMaxAnisotropy());post=createSunshine(renderer,scene,camera);
   buildLobby();refreshCreator();bindEvents();$('#loading').classList.add('hidden');requestAnimationFrame(frame);
   // Read-only diagnostics for local QA, without modifying live game outcomes.

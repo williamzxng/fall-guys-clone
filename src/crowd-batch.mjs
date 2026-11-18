@@ -26,7 +26,7 @@ function outfitAtlas(models){
  const texture=new THREE.CanvasTexture(canvas);
  texture.colorSpace=THREE.SRGBColorSpace;
  texture.anisotropy=Math.min(4,maps[0].anisotropy);
- const material=new THREE.MeshStandardMaterial({map:texture,roughness:.43});
+ const material=new THREE.MeshPhongMaterial({map:texture,shininess:32,specular:0x363442});
  material.onBeforeCompile=shader=>{
   shader.vertexShader='attribute vec4 crowdUvRect;\n'+shader.vertexShader.replace('#include <uv_vertex>',
    '#include <uv_vertex>\nvMapUv = crowdUvRect.xy + vMapUv * crowdUvRect.zw;');
@@ -63,8 +63,8 @@ function instanceSet(group,geometry,material,capacity,cast,skin,hat){
 export function batchCrowd(group,models){
  const bots=[...models].filter(model=>!model.userData.silhouetteMaterial);
  if(!bots.length)return null;
- const atlas=outfitAtlas(bots),surface=new THREE.MeshStandardMaterial({roughness:.44});
- const gloss=new THREE.MeshStandardMaterial({roughness:.22}),hats=hatMaterial();
+ const atlas=outfitAtlas(bots),surface=new THREE.MeshPhongMaterial({shininess:30,specular:0x353344});
+ const gloss=new THREE.MeshPhongMaterial({shininess:58,specular:0x625c68}),hats=hatMaterial();
  const geometryBuckets=new Map(),actors=[];
  for(const model of bots){
   const d=model.userData,{body,shadow,shadowCasters,eyes}=d,casters=new Set(shadowCasters);

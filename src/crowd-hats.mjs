@@ -44,7 +44,7 @@ export function hatParts(model){
 }
 
 export function hatMaterial(){
- const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.47});
+ const m=new THREE.MeshPhongMaterial({vertexColors:true,shininess:28,specular:0x363442});
  m.onBeforeCompile=shader=>{
   shader.vertexShader='attribute float hatDye;\nattribute vec3 hatAccent;\n'+shader.vertexShader.replace('#include <color_vertex>',
    '#include <color_vertex>\nvColor.rgb = hatDye < .5 ? color.rgb : (hatDye < 1.5 ? instanceColor : hatAccent);');
