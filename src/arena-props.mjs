@@ -36,17 +36,6 @@ export function buildArenaProps(c,match){
    }
    bumpers.push({p,root,g,warning,eyes});
   }
-  // Small foam pennants float clear of the playable disc and its camera sightlines.
-  for(let i=0;i<6;i++){
-   const a=i*Math.PI/3+.3,g=new THREE.Group(),radius=24;
-   g.position.set(Math.sin(a)*radius,3.6+(i%2)*1.4,Math.cos(a)*radius);g.rotation.y=a;world.add(g);
-   const pole=cylinder('#fff3d6',0,0,0,.1,2.8,g);pole.castShadow=true;
-   sphere('#ffd12e',0,1.49,0,.23,.24,.23,g);
-   box(colors[i%4],.58,.75,0,1.2,.76,.16,g);
-   sphere('#fff0c9',.58,.76,.095,.21,.21,.045,g);
-   cylinder('#9b43ed',0,-1.45,0,.35,.18,g);
-   floaters.push({g,baseY:g.position.y,phase:i*1.8,kind:'pennant'});
-  }
  }
  if(match.round===2){
   // Three enormous plush bees act as distant, animated course mascots.
@@ -86,11 +75,11 @@ export function buildArenaProps(c,match){
   }
   for(const f of floaters){
    f.g.position.y=f.baseY+Math.sin(time*.9+f.phase)*.28;
-   if(f.kind==='bee'){
+
     f.g.rotation.z=Math.sin(time*1.3+f.phase)*.055;
     f.g.rotation.y=f.baseAngle+Math.sin(time*.35+f.phase)*.1;
     for(const {pivot,side} of f.wings)pivot.rotation.x=side*(.18+Math.sin(time*13+f.phase)*.29);
-   }else f.g.rotation.z=Math.sin(time*1.1+f.phase)*.055;
+
   }
  }};
 }

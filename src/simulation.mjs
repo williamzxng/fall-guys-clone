@@ -1,3 +1,4 @@
+import {newRideState,rideFloor,advanceRides,approachingRide,collideRideEdge} from './ride-rules.mjs';
 import {POP_BUMPERS,popBumperState,hexKind,HEX_LIFE,hexDeadline,carouselAngle} from './round-rules.mjs';
 import {makeRaceToys,toyFloor,grabBlock,updateBlocks,collideRaceToys,toyBotInput} from './race-toys.mjs';
 import {tryMantle,updateMantle} from './mantle.mjs';
@@ -67,6 +68,7 @@ export class Match {
   get active(){return this.participants.filter(b=>b.alive&&!b.qualified);}
   emit(type,data={}){this.events.push({type,...data});}
   beginRound(index){
+    this.rides=newRideState();
     this.round=index;this.time=0;this.countdown=3.5;this.phase='intro';this.qualified=[];this.eliminated=[];this.winner=null;this.tiles=[];this.startPads=[];this.blocks=[];this.doors=[];this.events=[];
     const ids=this.survivors;
     ids.forEach((id,i)=>{
@@ -95,7 +97,7 @@ export class Match {
     if(z>=72&&z<=76&&Math.abs(x-Math.sin(this.time*1.4)*6)<2.3)return {y:8};return null;
   }
   floorAt(x,z,oldY=100){
-    if(this.round===0){const ground=this.groundAt(x,z),toy=toyFloor(this,x,z,oldY);return toy&&(!ground||toy.y>ground.y)?toy:ground;}
+    if(this.round===0){const ground=this.groundAt(x,z),toy=toyFloor(this,x,z,oldY);const ride=rideFloor(this.rides,x,z,oldY);if(ride&&(!ground||ride.y>ground.y))return ride;return toy&&(!ground||toy.y>ground.y)?toy:ground;}
     if(this.round===1){
       const radius=this.spinRadius();
       if(Math.hypot(x,z)>radius)return null;
@@ -169,7 +171,7 @@ export class Match {
       const move={x:b.steerX,z:b.hesitate>0?.4:pace};
       const gap=GAPS.find(([start])=>start>b.z&&start-b.z<1.45);
       const hazard=SWEEPERS.some(s=>{const d=beamDistance(s,this.time+lookAhead,b.x+b.vx*lookAhead,b.z+b.vz*lookAhead);return d.across<.9&&d.along<s.length/2&&Math.abs(trackHeight(s.z)-b.y)<.2;});
-      if(b.grounded&&b.stun<=0&&(gap||hazard)&&this.random()<b.skill)this.jump(b);
+      if(b.grounded&&b.stun<=0&&(gap||hazard||approachingRide(b))&&this.random()<b.skill)this.jump(b);
       if(GAPS.some(([a,end])=>b.z>a-.1&&b.z<end)&&!b.grounded&&b.y>trackHeight(b.z)+.65&&b.cooldown<=0)this.dive(b,move.x*.2,1);
       const clear=SWEEPERS.every(s=>Math.abs(s.z-b.z)>7)&&BUMPERS.every(o=>dist(o,b)>6)&&GAPS.every(([a,end])=>b.z>end+1||a-b.z>10);
       if(b.grounded&&clear&&b.cooldown<=0&&b.bravery>.6&&this.random()<.004)this.dive(b,move.x*.2,1);
@@ -228,6 +230,7 @@ export class Match {
     if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>hexDeadline(tile)&&tile.life===Infinity)tile.life=2.4;}
     if(this.round===0)updateBlocks(this,dt);
     const participants=this.active;
+    if(this.round===0)advanceRides(this.rides,participants,dt);
     for(const b of participants){
       b.mantleCooldown=Math.max(0,b.mantleCooldown-dt);b.pickupCooldown=Math.max(0,b.pickupCooldown-dt);
       if(updateMantle(this,b,dt))continue;
@@ -243,7 +246,7 @@ export class Match {
       b.pushIntent=move.z;
       const old={x:b.x,y:b.y,z:b.z},oldY=b.y,wasGrounded=b.grounded,impactSpeed=b.vy,previousFloor=this.floorAt(b.x,b.z,oldY);
       b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
-      if(this.round===0)collideRaceToys(this,b,old,BEAN_RADIUS);
+      if(this.round===0){collideRaceToys(this,b,old,BEAN_RADIUS);collideRideEdge(this.rides,b,old,BEAN_RADIUS);}
       const floor=this.floorAt(b.x,b.z,Math.max(oldY,b.y));
       const travel=Math.hypot(b.x-old.x,b.z-old.z),rise=floor&&previousFloor?floor.y-previousFloor.y:Infinity;
       const connected=previousFloor&&Math.abs(rise)<=travel*.65+.06;
@@ -279,7 +282,7 @@ export class Match {
     }
     const contactOrigins=this.round===0?new Map(participants.map(b=>[b.id,{x:b.x,y:b.y,z:b.z}])):null;
     this.resolveBeanContacts(participants);
-    if(contactOrigins)for(const b of participants)if(!b.mantle)collideRaceToys(this,b,contactOrigins.get(b.id),BEAN_RADIUS);
+    if(contactOrigins)for(const b of participants)if(!b.mantle){const old=contactOrigins.get(b.id);collideRaceToys(this,b,old,BEAN_RADIUS);collideRideEdge(this.rides,b,old,BEAN_RADIUS);}
     // Contact correction must not push grounded feet below an uphill surface.
     for(const b of participants)if(b.grounded){const floor=this.floorAt(b.x,b.z,b.y+.08);if(floor&&Math.abs(floor.y-b.y)<.35)b.y=floor.y;else b.grounded=false;}
     if(this.round===0&&(this.qualified.length>=ROUND_INFO[0].target||this.time>=ROUND_INFO[0].limit)){

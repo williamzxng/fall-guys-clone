@@ -3,6 +3,7 @@ import { SPIN, spinAngle, spinSectorState, BEAN_SCALE, BEAN_HEIGHT, Match, PRESE
 import {softBox,softCylinder,softExtrude,honeyGeometry,plushStar} from './soft-shapes.mjs';
 import {collapsePose,smoothstep,tumblePose} from './motion.mjs';
 import {foamMaterial} from './foam.mjs';
+import {buildRaceRides} from './ride-props.mjs';
 import {buildRaceProps} from './race-props.mjs';
 import {pushCandidate} from './race-toys.mjs';
 import {buildArenaProps} from './arena-props.mjs';
@@ -33,7 +34,7 @@ if(!/^#[0-9a-f]{6}$/i.test(appearance.accent))appearance.accent=PRESETS[0].accen
 if(!PATTERNS.includes(appearance.pattern))appearance.pattern='solid';
 let preferences={sound:true,voices:true,music:true,quality:'high',sensitivity:1,musicVolume:.35,...load('bean-bash-settings-v2',{})};
 let renderer,post,scene,camera,world,beanGroup,decor,hero,match=null,menuOpen=false,inLobby=true,victory=false;
-let raceProps=null,arenaProps=null;
+let raceProps=null,arenaProps=null,updateRides=null;
 let tour=null,courseCard=false,qualification=null;
 let modelMap=new Map(),tileMeshes=[],spinSectors=[],sweeperMeshes=[],softProps=[],shuttle=null;
 let lastTime=0,accumulator=0,globalTime=0,cameraYaw=0,cameraPitch=0.48,dragging=false,lastPointer={x:0,y:0};
@@ -84,7 +85,7 @@ function addCloud(x,y,z,scale=1){const g=new THREE.Group();world.add(g);g.positi
 function clearWorld(){
   if(world){const owned=new Set();world.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.ownedMaterial&&!owned.has(o.material)){owned.add(o.material);if(!o.material.map?.userData.shared)o.material.map?.dispose();o.material.dispose();}});}
   if(world){const disposed=new Set();for(const child of world.children){if(child===beanGroup){child.traverse(o=>{if(o.userData.shadow)disposeBean(o);});continue;}child.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared&&!Object.values(geometries).includes(o.geometry)&&!disposed.has(o.geometry)){o.geometry.dispose();disposed.add(o.geometry);}if(o.material?.map?.isCanvasTexture&&o.material.type==='MeshBasicMaterial'){o.material.map.dispose();o.material.dispose();}});}scene.remove(world);}
-  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;raceProps=null;arenaProps=null;particles.length=0;jumpTrails.clear();clouds=null;celebration=null;
+  world=new THREE.Group();scene.add(world);beanGroup=new THREE.Group();world.add(beanGroup);modelMap.clear();tileMeshes=[];spinSectors=[];sweeperMeshes=[];softProps=[];shuttle=null;scenery=null;raceProps=null;arenaProps=null;updateRides=null;particles.length=0;jumpTrails.clear();clouds=null;celebration=null;
 }
 function syncRenderQuality(){renderer.setPixelRatio(renderScale(preferences.quality,inLobby||victory,innerWidth,innerHeight,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);post?.resize();post?.mode(inLobby||victory);}
 function buildLobby(){
@@ -123,7 +124,13 @@ function makeArch(z,finish=false){
   const g=new THREE.Group();g.position.y=trackHeight(z);world.add(g);
   box(color,-15,3,z,1,6,1,g);box(color,15,3,z,1,6,1,g);if(finish)box(color,0,6,z,31,1.3,1,g);
   if(finish){box('#fff1ce',0,6,z-.42,28.6,1.55,.3,g);addChecks(27.8,1.16,0,6,z-.585,g);}
-  for(const side of [-1,1]){sphere('#ffdc74',side*15,6.9,z,.75,.75,.75,g);for(let y=1;y<6;y+=1.5){const cuff=cylinder('#fff1db',side*15,y,z,.69,.16,g);}const flag=box('#ffdc74',side*13.5,7.4,z,1.6,.65,.2,g);flag.rotation.z=side*.18;}
+  for(const side of [-1,1]){
+    const x = side * 15;
+    cylinder('#fff1db',x,6.65,z,.12,1.8,g);
+    sphere('#ffdc74',x,7.55,z,.22,.22,.22,g);
+    for(let y=1;y<6;y+=1.5)cylinder('#fff1db',x,y,z,.65,.16,g);
+    box('#ffdc74',x-side*.72,7.05,z,1.48,.62,.13,g);
+  }
 }
 function addSweeper(x,z,length,y=0.65,color='#f675af',hub=true){
   const g=new THREE.Group();g.position.set(x,match?.round===0?trackHeight(z):0,z);world.add(g);
@@ -138,6 +145,7 @@ function buildCourse(){
   clouds=puffClouds(world);
   const r=match.round;scene.background=skyTexture();scene.fog=new THREE.Fog('#74dcf5',130,360);
   if(r===0){
+    updateRides=buildRaceRides({world,mesh,cylinder,box},match);
     makeArch(-13);makeArch(RACE_FINISH+1,true);
     const finishChecks=addChecks(29,2.4,0,trackHeight(RACE_FINISH)+.035,RACE_FINISH-.4);finishChecks.rotation.x=-Math.PI/2;
     for(const s of SWEEPERS)addSweeper(s.x,s.z,s.length);
@@ -221,7 +229,7 @@ function coursePostcard(){
 }
 function intro(){
  clearPresentation();courseCard=true;const r=ROUND_INFO[match.round];applyCourseShot(0);const preview=coursePostcard();
- showDialog(`<div class="course-photo"><img src="${preview}" alt="${r.name} course preview"><span>ROUND ${match.round+1} · ${r.type}</span></div><div class="course-card-copy"><h2>${r.name}</h2><p>${match.round===0?'Find the real doors. Push a block to the wall, jump onto it and climb over. Race for the finish!':match.round===1?'Leap the pink beam. Dodge the mint beam and popping marshmallows. Flashing slices fall away!':'Three honey terraces. Purple pads bounce, peach tiles crack fast, mint cushions last longer. Keep moving!'}</p><div class="course-card-bottom"><strong>${r.goal}</strong><button class="primary-button" data-action="start-round">LET’S GO <span>↗</span></button></div></div>`);$('#dialogBackdrop').classList.add('course-card');
+ showDialog(`<div class="course-photo"><img src="${preview}" alt="${r.name} course preview"><span>ROUND ${match.round+1} · ${r.type}</span></div><div class="course-card-copy"><h2>${r.name}</h2><p>${match.round===0?'Find a breakaway door, ride the carnival platforms, and push a block to climb the wall.':match.round===1?'Leap the pink beam. Dodge the mint beam and popping marshmallows. Flashing slices fall away!':'Three honey terraces. Purple pads bounce, peach tiles crack fast, mint cushions last longer. Keep moving!'}</p><div class="course-card-bottom"><strong>${r.goal}</strong><button class="primary-button" data-action="start-round">LET’S GO <span>↗</span></button></div></div>`);$('#dialogBackdrop').classList.add('course-card');
 }
 function startTour(){hideDialog();courseCard=false;tour={time:0};captureMouse();$('#tourRound').textContent=`ROUND ${match.round+1} / 3`;$('#tourName').textContent=ROUND_INFO[match.round].name;$('#courseTour').classList.remove('hidden');document.body.classList.add('touring');$('#skipTour').focus();if(matchMedia('(prefers-reduced-motion: reduce)').matches)finishTour();}
 function finishTour(){if(!tour)return;applyCourseShot(1);tour=null;$('#courseTour').classList.add('hidden');document.body.classList.remove('touring');keys.clear();jumpQueued=diveQueued=false;match.start();if(!document.pointerLockElement&&!captureFailed)captureMouse();}
@@ -235,7 +243,10 @@ function startMatch(){
   updateMusic();setCustomize(false);sound('click');updateMusic();hideDialog();accumulator=0;match=new Match({look:appearance,name:$('#beanName').value.trim()||'Wobbly legend'});
   // Local visual QA can start a later round without changing the published show flow.
   if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)){const round=Number(new URLSearchParams(location.search).get('preview-round'))-1;if(round===1||round===2){match.survivors=match.survivors.slice(0,ROUND_INFO[round].count);match.beginRound(round);}}
-  if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&match.round===0){const at=new URLSearchParams(location.search).get('preview-at');if(at==='blocks'||at==='finish'){
+  if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&match.round===0){const at=new URLSearchParams(location.search).get('preview-at');if(at==='rides'){
+   for(const [i,b] of match.participants.entries()){const z=64-Math.floor(i/10)*.85;Object.assign(b,{x:(i%10-4.5)*2.3,z,y:trackHeight(z),checkpoint:40});}
+   Object.assign(match.player,{x:6,z:63,y:trackHeight(63)});
+  }else if(at==='blocks'||at==='finish'){
    for(const [i,b] of match.participants.entries()){const z=(at==='blocks'?87:174)-Math.floor(i/10)*2.1;Object.assign(b,{x:(i%10-4.5)*2.35,z,y:trackHeight(z),checkpoint:at==='blocks'?79:154});}
    Object.assign(match.player,at==='blocks'?{x:-3,z:96,y:12.35,checkpoint:79}:{x:0,z:209,y:11,checkpoint:208});
   }}
@@ -249,7 +260,7 @@ function returnLobby(){
   victory=false;document.body.classList.remove('victory');
   hideDialog();inLobby=true;menuOpen=false;match=null;keys.clear();$('#hud').classList.add('hidden');document.body.classList.remove('playing');buildLobby();window.scrollTo(0,0);
 }
-function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;menuOpen=true;keys.clear();showDialog(`<div class="dialog-eyebrow live-label">● MATCH IS LIVE</div><h2>The show goes on.</h2><p>The other beans keep racing while this menu is open. Your bean stays where you leave it and can still be bumped or eliminated.</p><button class="primary-button" data-action="resume">BACK TO THE CHAOS <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
+function pause(){if(!match||match.phase==='intro'||match.phase==='results')return;menuOpen=true;keys.clear();showDialog(`<div class="dialog-eyebrow live-label">● MATCH IS LIVE</div><h2>Game menu</h2><p>The round keeps running while this menu is open.</p><button class="primary-button" data-action="resume">RESUME <span>↗</span></button><button class="secondary-button" data-action="restart">Start a fresh match</button><button class="secondary-button" data-action="lobby">Return to character creator</button>`);}
 function results(){
   if(resultShown)return;menuOpen=false;resultShown=true;const r=match.round;const won=r===2&&match.winner===0;const qualified=match.qualified.includes(0);const played=match.survivors.includes(0);const position=match.qualified.indexOf(0)+1;
   if(qualified&&r===2)sound('win');
@@ -292,7 +303,7 @@ function updateHUD(){
   else if(match.phase==='playing'&&match.time<.7){$('#countdown').classList.remove('hidden');$('#countdown').textContent='GO!';}else $('#countdown').classList.add('hidden');
 }
 function updateCourse(dt){
-  const followed=spectatorTarget();scenery?.update(match.time);raceProps?.update(match.time,dt);
+  const followed=spectatorTarget();updateRides?.();scenery?.update(match.time);raceProps?.update(match.time,dt);
   for(const p of softProps){p.velocity+=(-90*p.value-10*p.velocity)*dt;p.value+=p.velocity*dt;const squash=clamp(p.value,-.1,.18);p.mesh.scale.set(1+squash*.4,p.bar?1:1-squash,1+squash*.4);}
   const nearby=match.active.filter(b=>b.id!==followed.id).sort((a,b)=>Math.hypot(a.x-followed.x,a.z-followed.z)-Math.hypot(b.x-followed.x,b.z-followed.z)).slice(0,8);
   const detailedShadows=new Set([followed.id,...nearby.map(b=>b.id)]);

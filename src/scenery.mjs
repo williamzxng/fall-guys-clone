@@ -51,7 +51,13 @@ export function buildScenery(c,round){
   if(!batches.has(color))batches.set(color,[]);batches.get(color).push({x,y,z,sx,sy,sz});
  }
  function beam(a,b,r,color,parent=world){const av=new THREE.Vector3(...a),bv=new THREE.Vector3(...b),delta=bv.clone().sub(av),mid=av.clone().add(bv).multiplyScalar(.5);const m=cylinder(color,mid.x,mid.y,mid.z,r,delta.length(),parent);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());return m;}
- function flag(x,y,z,color){beam([x,y,z],[x,y+3.5,z],.06,'#fff9e2');const f=box(color,x+.58,y+3,z,1.2,.7,.04);f.rotation.y=.25;}
+ function flag(x,y,z,color){
+   cylinder('#905ace',x,y+.04,z,.25,.26);
+   beam([x,y-.07,z],[x,y+3.5,z],.075,'#fff9e2');
+   const yaw=Math.sign(x)*.25,reach=-Math.sign(x)*.55;
+   const cloth=box(color,x+Math.cos(yaw)*reach,y+3,z-Math.sin(yaw)*reach,1.18,.7,.07);
+   cloth.rotation.y=yaw;
+ }
  function balloon(x,y,z,color,scale=1){const g=new THREE.Group();world.add(g);g.position.set(x,y,z);g.scale.setScalar(scale);sphere(color,0,0,0,2.2,2.8,2.2,g);for(let i=0;i<6;i++){const a=i*Math.PI/3,points=Array.from({length:17},(_,j)=>{const p=j*Math.PI/16;return new THREE.Vector3(Math.sin(p)*Math.cos(a)*2.22,Math.cos(p)*2.82,Math.sin(p)*Math.sin(a)*2.22);});mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),40,.035,6,false),'#fff6df',0,0,0,1,1,1,g);}
    box('#fbc96f',0,-3.4,0,1.15,.65,1,g);for(const x of [-.45,.45])beam([x,-2.5,0],[x,-3.15,0],.04,'#d3ad78',g);animated.push({kind:'balloon',mesh:g,y});}
  const deckMaterials=new Map();
@@ -75,13 +81,39 @@ export function buildScenery(c,round){
    const slope=Math.atan2(yb-ya,b-a);
    // Darker side trim and pale top piping give the inflatable deck a readable edge.
    for(const x of [-w/2+.16,w/2-.16]){beam([x,ya-.67,a+.3],[x,yb-.67,b-.3],.15,'#7950ba');beam([x,ya-.12,a+.3],[x,yb-.12,b-.3],.065,'#e6fbff');}
-   // Chunky yellow guard rails frame the broad racing lanes.
-   for(const x of [-w/2,w/2]){beam([x,ya+.65,a],[x,yb+.65,b],.28,'#ffd12e');beam([x,ya+.18,a],[x,yb+.18,b],.24,'#ffb921');
-     for(let z=a+.5;z<b;z+=7){cylinder('#ffd947',x,trackHeight(z)+.3,z,.35,1.1);sphere('#ffe983',x,trackHeight(z)+.82,z,.34,.15,.34);}}
+   // Both sides of each joined deck use the same anchor at the seam. Wider
+   // decks turn inward just before a narrower one; gaps have capped ends.
+   const previous=PROFILE[i-1],next=PROFILE[i+1];
+   const meetsPrevious=previous?.[1]===a,meetsNext=next?.[0]===b;
+   const inset=.58,radius=w/2-inset;
+   const startRadius=meetsPrevious?Math.min(previous[4],w)/2-inset:radius;
+   const endRadius=meetsNext?Math.min(next[4],w)/2-inset:radius;
+   const startZ=meetsPrevious?a:a+.52,endZ=meetsNext?b:b-.52;
+   const knots=[[startZ,startRadius]];
+   if(startRadius!==radius)knots.push([a+2.2,radius]);
+   if(endRadius!==radius)knots.push([b-2.2,radius]);
+   knots.push([endZ,endRadius]);
+   for(const side of [-1,1]){
+     function post(z,r){
+       const x=side*r,y=trackHeight(z);
+       cylinder('#ffbf27',x,y+.29,z,.28,1.02);
+       sphere('#ffe983',x,y+.80,z,.29,.15,.29);
+     }
+     if(!meetsPrevious)post(startZ,startRadius);
+     for(let k=1;k<knots.length;k++){
+       const [z0,r0]=knots[k-1],[z1,r1]=knots[k];
+       const y0=trackHeight(z0),y1=trackHeight(z1);
+       for(const [lift,thickness,color] of [[.68,.22,'#ffd12e'],[.25,.16,'#ffb921']]){
+         beam([side*r0,y0+lift,z0],[side*r1,y1+lift,z1],thickness,color);
+       }
+       const spans=Math.ceil((z1-z0)/6.5);
+       for(let n=1;n<=spans;n++)post(z0+(z1-z0)*n/spans,r0+(r1-r0)*n/spans);
+     }
+   }
    for(let z=a+3;z<b-1;z+=5){
     for(const x of [-w*.3,w*.3])arrowPlacements.push({x,y:trackHeight(z)+.025,z,slope});
    }
-   if(i%2===0)for(const x of [-w/2-.4,w/2+.4]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
+   if(i%2===0)for(const x of [-w/2+.65,w/2-.65]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
   });
   // A single decal batch faces upward and follows each ramp. It does not cast a floating shadow.
   const arrow=new THREE.Shape();
@@ -106,11 +138,11 @@ export function buildScenery(c,round){
   transform.rotation.set(0,0,0);
   markings.receiveShadow=true;
   world.add(markings);
-  for(const z of RACE_CHECKPOINTS){const segment=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(!segment)continue;const y=trackHeight(z),w=segment[4];box('#fff5d5',0,y+.035,z,w-.5,.035,.25);flag(-w/2-.6,y,z,'#fa32aa');flag(w/2+.6,y,z,'#9b43ed');}
+  for(const z of RACE_CHECKPOINTS){const segment=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(!segment)continue;const y=trackHeight(z),w=segment[4];box('#fff5d5',0,y+.035,z,w-.5,.035,.25);flag(-w/2+1.02,y,z,'#fa32aa');flag(w/2-1.02,y,z,'#9b43ed');}
   for(const p of LAUNCHERS){const y=trackHeight(p.z);cylinder('#6c4bb3',p.x,y+.08,p.z,p.r,.16);cylinder('#fa32aa',p.x,y+.18,p.z,p.r*.85,.12);const pad=mesh(geometries.ring,'#fff4ac',p.x,y+.3,p.z,1.05,1.05,1.05);pad.rotation.x=Math.PI/2;animated.push({kind:'pad',mesh:pad,y:y+.3});for(let k=0;k<3;k++){const arr=box('#fff4c1',p.x,y+.23,p.z+(k-1)*.45,.45,.05,.15);arr.rotation.y=Math.PI/4;}}
   for(const p of PENDULUMS){
    const y=trackHeight(p.z);
-   const width=(PROFILE.find(s=>p.z>=s[0]&&p.z<=s[1])?.[4]??30)/2+1;
+   const width=(PROFILE.find(s=>p.z>=s[0]&&p.z<=s[1])?.[4]??30)/2-.76;
    for(const x of [-width,width]){
     beam([x,y,p.z],[x,y+10,p.z],.32,'#9054dc');
     cylinder('#ffcc33',x,y+.55,p.z,.56,1.1);
@@ -166,11 +198,11 @@ export function buildScenery(c,round){
     cylinder('#9b43ed',0,-.4,0,3.8,.8,g);cylinder('#ffe7af',0,.08,0,3.65,.25,g);
     for(let k=0;k<6;k++){const t=k*Math.PI/3;cylinder('#fff5dc',Math.sin(t)*2.9,2,Math.cos(t)*2.9,.15,3.9,g);sphere(k%2?'#fa5ab8':'#36d8bc',Math.sin(t)*3.1,4,Math.cos(t)*3.1,.7,.55,.7,g);}
     mesh(roofGeometry,i%2?'#36d8bc':'#fa5ab8',0,4.1,0,1,1,1,g);sphere('#ffe797',0,7,0,.35,.5,.35,g);
-    const carousel=new THREE.Group();carousel.position.y=.42;g.add(carousel);
+    const carousel=new THREE.Group();carousel.position.y=.17;g.add(carousel);
     for(let k=0;k<4;k++){const t=k*Math.PI/2,seat=new THREE.Group();seat.position.set(Math.sin(t)*1.8,0,Math.cos(t)*1.8);seat.rotation.y=t;carousel.add(seat);box(['#ffd12e','#9b43ed','#fa5ab8','#36d8bc'][k],0,.35,0,1.15,.65,.95,seat);sphere('#fff3d6',0,.84,.15,.36,.5,.35,seat);}
     animated.push({kind:'carousel',mesh:carousel,phase:i});
    }
-   for(let i=0;i<6;i++){const a=i*Math.PI/3;candyWheel(Math.sin(a)*25,3.1,Math.cos(a)*25,a);}
+   for(let i=0;i<6;i++){const a=i*Math.PI/3,x=Math.sin(a)*25,z=Math.cos(a)*25;cloudPlinth(x,-1.12,z,.85);candyWheel(x,3.1,z,a);}
   }else{
    // Honeycomb Heights floats through a warm cloud garden. Its distant bees
    // are plush decorative balloons, never obstacles in a contestant's path.
@@ -188,27 +220,39 @@ export function buildScenery(c,round){
     const a=i*Math.PI/3+.25,r=34,x=Math.sin(a)*r,z=Math.cos(a)*r,y=3+(i%3)*3;cloudPlinth(x,y,z,1.55);
     const hive=mesh(hiveGeometry,'#ffc533',x,y+.4,z,1,1,1);for(const [yy,rr] of [[.8,1.84],[1.45,1.62],[2.05,1.31]]){const band=mesh(geometries.ring,'#ffe273',x,y+yy,z,rr,rr,rr);band.rotation.x=Math.PI/2;}
     const entry=sphere('#bb7b7d',x,y+.85,z+1.83,.36,.43,.08);
-    for(let k=0;k<3;k++){const angle=a+k*2.1;const fx=x+Math.sin(angle)*2.8,fz=z+Math.cos(angle)*2.8;puff('#78d85b',fx,y+.65,fz,.8,.3,.65);for(let j=0;j<5;j++){const t=j*Math.PI*2/5;puff('#fc70c2',fx+Math.sin(t)*.33,y+1.2+Math.cos(t)*.33,fz,.25,.25,.15);}puff('#ffd12e',fx,y+1.2,fz+.12,.2,.2,.16);}
+    for(let k=0;k<3;k++){const angle=a+k*2.1;const fx=x+Math.sin(angle)*2.8,fz=z+Math.cos(angle)*2.8;puff('#78d85b',fx,y+.55,fz,.8,.37,.65);puff('#78bd50',fx,y+.94,fz,.07,.38,.07);for(let j=0;j<5;j++){const t=j*Math.PI*2/5;puff('#fc70c2',fx+Math.sin(t)*.33,y+1.2+Math.cos(t)*.33,fz,.25,.25,.15);}puff('#ffd12e',fx,y+1.2,fz+.12,.2,.2,.16);}
     if(i%2===0)beeBalloon(x*1.3,y+9,z*1.3,a);
    }
   }
   for(let i=0;i<4;i++){const a=i*Math.PI/2+.8;balloon(Math.sin(a)*48,15+i%2*6,Math.cos(a)*48,round===1?['#fa49b1','#36d8bc'][i%2]:['#ffd12e','#a568e4'][i%2],.8);}
  }
- function pennants(x,y,z,length=13){
-   const points=Array.from({length:25},(_,i)=>new THREE.Vector3(x,y-1.2*Math.sin(i/24*Math.PI),z+i/24*length));
-   mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),32,.025,4,false),'#fff4d9',0,0,0);
-   for(const end of [0,length]){cylinder('#ffc46d',x,y-2,z+end,.13,4.2);sphere('#fff0c3',x,y+.16,z+end,.21,.21,.21);}
-   const shape=new THREE.Shape();shape.moveTo(-.42,0);shape.lineTo(.42,0);shape.quadraticCurveTo(.08,-.9,0,-.95);shape.quadraticCurveTo(-.08,-.9,-.42,0);
-   const geometry=new THREE.ExtrudeGeometry(shape,{depth:.035,bevelEnabled:true,bevelSize:.025,bevelThickness:.018,bevelSegments:4,steps:1,curveSegments:16});
-   for(let i=0;i<10;i++){const t=(i+.5)/10,flag=mesh(geometry,['#fa49b1','#ffd12e','#36d8bc','#9b43ed'][i%4],x,y-1.2*Math.sin(t*Math.PI),z+t*length);flag.rotation.y=Math.PI/2;animated.push({kind:'pennant',mesh:flag,phase:i*.7+z});}
- }
- if(round===0){
-   for(const [index,ratio] of [.14,.46,.72,.94].entries()){
-    const z=firstZ+courseLength*ratio,y=trackHeight(z),side=index%2?1:-1;
-    pennants(-side*19,y+4.1,z-7,14);
+ function pennants(x,z,length,ground){
+   const low=ground(x,z),high=ground(x,z+length);
+   const tieHeight=t=>low+(high-low)*t+3.9-.72*Math.sin(Math.PI*t);
+   const line=new THREE.CatmullRomCurve3(Array.from({length:25},(_,i)=>{
+     const t=i/24;
+     return new THREE.Vector3(x,tieHeight(t),z+length*t);
+   }));
+   mesh(new THREE.TubeGeometry(line,32,.045,6,false),'#fff4d9',0,0,0);
+   for(const end of [0,1]){
+     const pz=z+end*length,base=ground(x,pz);
+     cylinder('#9257be',x,base-.20,pz,.39,.85);
+     cylinder('#ffc46d',x,base+1.92,pz,.14,4.14);
+     sphere('#fff0c3',x,tieHeight(end)+.12,pz,.21,.21,.21);
    }
- }else{
-   pennants(-23,5,-17,12);pennants(23,5,6,12);
+   const shape=new THREE.Shape();
+   shape.moveTo(-.45,0);shape.lineTo(.45,0);
+   shape.quadraticCurveTo(.08,-.9,0,-.95);shape.quadraticCurveTo(-.08,-.9,-.45,0);
+   const geo=new THREE.ExtrudeGeometry(shape,{depth:.035,bevelEnabled:true,bevelSize:.025,bevelThickness:.018,bevelSegments:4,steps:1,curveSegments:16});
+   for(let i=0;i<10;i++){
+     const t=(i+.5)/10,at=line.getPoint(t),tangent=line.getTangent(t);
+     const flag=mesh(geo,['#fa49b1','#ffd12e','#36d8bc','#9b43ed'][i%4],at.x,at.y,at.z);
+     // The local X axis is the sewn edge. Flap only around this axis so the
+     // entire top edge stays on the sloped cord throughout the animation.
+     flag.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),-Math.PI/2);
+     flag.rotateZ(Math.atan2(tangent.y,tangent.z));
+     animated.push({kind:'pennant',mesh:flag,base:flag.quaternion.clone(),phase:i*.7+z});
+   }
  }
  // A toy landscape surrounds every arena, with silhouettes visible above the horizon.
  function tree(x,y,z,size=1,color='#a3e848'){
@@ -236,6 +280,9 @@ export function buildScenery(c,round){
    const height=16+i%3,rx=25,rz=round===0?27:25,ground=(x,zz)=>-12+height*Math.sqrt(Math.max(0,1-(x-cx)**2/(rx*rx)-(zz-z)**2/(rz*rz)));
    puff(round===2?(i%2?'#bc8ee4':'#b9e972'):(i%3?'#a3e848':'#b6ee66'),cx,-12,z,rx,height,rz);
    puff('#c2ee83',cx+side*10,-13,z+6,21,height*.85,22);
+   // Anchor both feet to this island's sampled surface; a horizontal string
+   // at a guessed height left the old stands hanging beyond the course.
+   if(round===0?i%3===1:i===1||i===4)pennants(cx-side*13,z-5,10,ground);
    mountain(round===0?side*(87+i%3*10):Math.sin(angle)*95,round===0?z+16:Math.cos(angle)*95,39+i%3*7,27+i%3*3,(round===2?['#edbd70','#b193e1','#ef9bc1']:['#ef8cba','#a88ae0','#f099af'])[i%3]);
    const tx=cx-side*8,tx2=cx+side*5;tree(tx,ground(tx,z),z,1.35,i%3?'#8ad94e':'#5dd8a9');tree(tx2,ground(tx2,z+10),z+10,1.65,i%2?'#9fe358':'#f48fc7');
    if(i%4===0){const wx=cx-side*5;windmill(wx,ground(wx,z+11),z+11,1.1);}else if(i%4===2){const ax=cx+side*9;candyArch(ax,ground(ax,z-8),z-8,1.05);}
@@ -258,7 +305,7 @@ export function buildScenery(c,round){
   const instances=new THREE.InstancedMesh(geometry,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
   puffs.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});instances.instanceMatrix.needsUpdate=true;instances.computeBoundingSphere();world.add(instances);
  }
- return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.rotation.x=Math.sin(time*1.9+a.phase)*.16;a.mesh.rotation.y=Math.PI/2+Math.sin(time*1.3+a.phase)*.08;}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
+ return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.quaternion.copy(a.base);a.mesh.rotateX(Math.sin(time*1.9+a.phase)*.17);}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
      const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.ball.rotation.z=-x*.055;a.ball.rotation.y=Math.sin(time*.825+a.phase)*.36;
    }}}};
 }

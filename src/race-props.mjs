@@ -18,7 +18,7 @@ export function buildRaceProps(c,match){
   const badge=mesh(new THREE.PlaneGeometry(1.6,1.6),makeText('↑','#fff9d7',null,512,512),x,base+2.8,STACK_ZONE.front-.035);badge.rotation.y=Math.PI;
   box('#d5b5f6',x,base+STACK_ZONE.height-.2,STACK_ZONE.front-.03,3.4,.4,.3);
  }
- for(const x of [-16.1,16.1]){cylinder('#ffd979',x,base+2.2,98,.38,4.4);sphere('#fff1b7',x,base+4.5,98,.46,.46,.46);}
+ for(const x of [-16.1,16.1]){const top=base+STACK_ZONE.height;cylinder('#ffd979',x,top+.32,98,.38,.7);sphere('#fff1b7',x,top+.68,98,.42,.32,.42);}
  for(const p of match.blocks){
   const g=new THREE.Group();world.add(g);const colors=['#ffd563','#7bdcc8','#ff98bb','#81bfee'];
   const m=box(fabric(colors[p.id],'#ffffff44','block'),0,BLOCK_HEIGHT/2,0,BLOCK_SIZE,BLOCK_HEIGHT,BLOCK_SIZE,g);m.userData.ownedMaterial=true;m.castShadow=true;

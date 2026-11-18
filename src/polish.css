@@ -114,3 +114,27 @@
 .victory #dialog .winner-note{grid-column:1/-1;color:#856a9e;font-size:15px;margin:0 0 28px}
 .victory #dialog .primary-button{background:linear-gradient(135deg,#ff4bb2,#ef238e);border-color:#ff9ed5;box-shadow:0 6px 0 #b72b79}
 .victory #dialog .secondary-button{background:#eee5ff;color:#62418d;margin-top:16px}
+
+.hud-bottom .pause-button {
+  width: 46px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  color: #fff9ef;
+  background: #423454;
+  border: 2px solid #fff9ef;
+  border-radius: 15px;
+  box-shadow: 0 3px 0 #64398499;
+}
+.pause-button:hover { background: #614578; }
+.pause-button:focus-visible { outline: 3px solid #ffda44; outline-offset: 3px; }
+.menu-bars, .menu-bars::before, .menu-bars::after {
+  display: block;
+  width: 17px;
+  height: 3px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.menu-bars { position: relative; }
+.menu-bars::before, .menu-bars::after { content: ""; position: absolute; left: 0; top: -6px; }
+.menu-bars::after { top: 6px; }
