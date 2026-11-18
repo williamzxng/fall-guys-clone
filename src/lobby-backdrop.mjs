@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {plushStar} from './soft-shapes.mjs';
 
 let backdrop;
 export function lobbyBackdrop(){
@@ -103,7 +104,8 @@ function addMintLoop(world,mesh){
       return out.set(-Math.cos(angle)*halfWidth,straight+Math.sin(angle)*halfWidth,back);
     }
   }
-  const tube=new THREE.TubeGeometry(new LoopCurve(),72,.14,24,false);
+  const path=new LoopCurve();
+  const tube=new THREE.TubeGeometry(path,72,.14,24,false);
   const tint=new THREE.Color(),mint=new THREE.Color('#41cbb5'),piping=new THREE.Color('#c5ffdf');
   const colors=[],normals=tube.attributes.normal;
   for(let i=0;i<normals.count;i++){
@@ -117,6 +119,28 @@ function addMintLoop(world,mesh){
   const loop=mesh(tube,finish,0,0,0,1,1,1,mount);
   loop.userData.ownedMaterial=true;
   loop.castShadow=false;
+
+  const star=mesh(plushStar(.345,.13),'#ffcf56',0,straight+halfWidth,back+.155,1,1,1,mount);
+  star.rotation.z=-.12;
+  star.castShadow=false;
+
+  // One batch of domed bulbs, with the face and gold collar molded together.
+  const bulb=new THREE.SphereGeometry(1,16,12);
+  const bulbColors=[],shellGold=new THREE.Color('#dcaa54'),lensCream=new THREE.Color('#fff5c9');
+  for(let i=0;i<bulb.attributes.position.count;i++){
+    tint.copy(shellGold).lerp(lensCream,THREE.MathUtils.smoothstep(bulb.attributes.position.getZ(i),.24,.48));
+    bulbColors.push(tint.r,tint.g,tint.b);
+  }
+  bulb.setAttribute('color',new THREE.Float32BufferAttribute(bulbColors,3));
+  const lamps=new THREE.InstancedMesh(bulb,finish,12),lamp=new THREE.Object3D();
+  lamp.scale.set(.073,.073,.053);
+  for(let i=0;i<lamps.count;i++){
+    const slot=i<6?i:i+1; // The star occupies the middle socket.
+    path.getPoint(.072+slot*.856/12,lamp.position);
+    lamp.position.z+=.14;
+    lamp.updateMatrix();lamps.setMatrixAt(i,lamp.matrix);
+  }
+  mount.add(lamps);
 
   const profile=[
     [.28,-.112,'#865692'],[.29,-.069,'#865692'],[.28,-.036,'#ffc56c'],

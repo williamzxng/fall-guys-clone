@@ -115,6 +115,22 @@
 .victory #dialog .primary-button{background:linear-gradient(135deg,#ff4bb2,#ef238e);border-color:#ff9ed5;box-shadow:0 6px 0 #b72b79}
 .victory #dialog .secondary-button{background:#eee5ff;color:#62418d;margin-top:16px}
 
+@media(min-width:761px){
+ .victory #dialogBackdrop.finale{display:grid;grid-template-columns:1fr 1fr;justify-items:center;align-items:center;padding:22px max(3vw,calc((100vw - 1240px)/2))}
+ .victory #dialogBackdrop.finale #dialog{grid-column:2;width:min(100%,clamp(345px,32vw,448px));max-width:none;max-height:calc(100svh - 44px);padding:clamp(26px,2.6vw,40px);overflow-y:auto}
+ .victory #dialog .result h2{font-size:clamp(36px,3.6vw,58px);margin:16px 0 18px}
+ .victory #dialog .winner-note{margin:0 0 clamp(24px,3vh,36px);font-size:17px}
+ .victory #dialog .primary-button{min-height:60px;font-size:18px}
+ .victory #dialog .secondary-button{min-height:47px}
+}
+@media(max-width:760px){
+ .victory #dialogBackdrop.finale{padding:0 16px max(18px,env(safe-area-inset-bottom))}
+ .victory #dialogBackdrop.finale #dialog{width:min(100%,414px);max-height:52svh;overflow-y:auto}
+ .victory #dialog .result{align-items:stretch}
+ .victory #dialog .result button{margin:0;align-self:stretch}
+ .victory #dialog .winner-note{margin:0 0 18px}
+}
+
 .hud-bottom .pause-button {
   width: 46px;
   height: 42px;

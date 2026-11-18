@@ -74,7 +74,7 @@ export class Match {
     ids.forEach((id,i)=>{
       const b=this.beans[id]; const angle=i/ids.length*Math.PI*2;const radius=index===1?SPIN.spawnRadius:3+(i%3)*3.2;
       const slot=i===0?54:i===54?0:i;
-      Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:index===1?angle+Math.PI/2:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,bounceCooldown:0,target:null,think:0,hesitate:0,voiceStep:0,progress:0,falls:0,eliminatedAt:0});
+      Object.assign(b,{x:index===0?((slot%10)-4.5)*2.35:Math.sin(angle)*radius,z:index===0?-(Math.floor(slot/10))*2.1:Math.cos(angle)*radius,y:index===2?8:0,vx:0,vy:0,vz:0,angle:index===1?angle+Math.PI:0,grounded:true,alive:true,qualified:false,checkpoint:0,cooldown:0,dive:0,stun:0,grabbed:0,grabCooldown:0,bounceCooldown:0,target:null,think:0,hesitate:0,voiceStep:0,progress:0,falls:0,eliminatedAt:0});
     });
     if(index===2){
       const radius=1.32;
@@ -86,7 +86,7 @@ export class Match {
       const available=this.tiles.filter(t=>t.layer===0&&Math.hypot(t.x,t.z)>8&&Math.hypot(t.x,t.z)<15);
       ids.forEach((id,i)=>{const angle=i/ids.length*Math.PI*2,x=Math.sin(angle)*12,z=Math.cos(angle)*12;available.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));const choice=available.findIndex(t=>this.startPads.every(p=>Math.hypot(p.x-t.x,p.z-t.z)>3.2));const tile=available.splice(choice<0?0:choice,1)[0];this.startPads.push({id,x:tile.x,z:tile.z,y:13,active:true});Object.assign(this.beans[id],{x:tile.x,z:tile.z,y:13,angle:angle+Math.PI});});
     }
-    for(const b of this.participants)Object.assign(b,{pushLane:null,pushing:0,reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,pickupCooldown:0,buildDone:false,buildBlock:null,buildBase:null,climbBase:null,mantle:null,mantleCooldown:0,bodyCooldown:0,impactCooldown:0,bump:0});
+    for(const b of this.participants)Object.assign(b,{pushLane:null,pushing:0,reaction:0,reactionDuration:0,reactionKind:'',rollSign:1,carryId:null,grabHeld:false,heldBean:null,pickupCooldown:0,buildDone:false,buildBlock:null,buildBase:null,climbBase:null,mantle:null,mantleCooldown:0,bodyCooldown:0,impactCooldown:0,bump:0});
     for(const b of this.participants)Object.assign(b,{startDelay:b.style.startDelay,steerX:0,chosenDoor:null,crossingRoute:null,roamUntil:0,holdUntil:0,orbitRadius:5+b.bravery*4});
     if(index===0)Object.assign(this,makeRaceToys(this.random,trackHeight));
   }
@@ -106,11 +106,13 @@ export class Match {
       return {y:0};
     }
     for(const pad of this.startPads)if(pad.active&&pad.y<=oldY+.15&&Math.hypot(x-pad.x,z-pad.z)<1.05)return pad;
+    // A planted foot can overlap a live tile even when its center crosses the rim.
+    const radius=1.32,halfWidth=Math.sqrt(3)*radius/2,footInset=.12;
     let best=null;
     for(const t of this.tiles){
       if(!t.active||t.y>oldY+0.15)continue;
       const dx=Math.abs(x-t.x),dz=Math.abs(z-t.z);
-      if(dx<=1.144&&dz<=1.32&&Math.sqrt(3)*dz+dx<=2.287&&(!best||t.y>best.y))best=t;
+      if(dx<=halfWidth+footInset&&dz<=radius+footInset&&Math.sqrt(3)*dz+dx<=2*(halfWidth+footInset)&&(!best||t.y>best.y))best=t;
     }
     return best;
   }
@@ -239,14 +241,24 @@ export class Match {
       b.cooldown=Math.max(0,b.cooldown-dt);b.dive=Math.max(0,b.dive-dt);b.stun=Math.max(0,b.stun-dt);b.grabbed=Math.max(0,b.grabbed-dt);b.grabCooldown=Math.max(0,b.grabCooldown-dt);b.bounceCooldown=Math.max(0,(b.bounceCooldown||0)-dt);
       const move=b.id===0?{x:input.x||0,z:input.z||0}:this.botInput(b,dt,participants);
       if(b.id===0){if(Number.isFinite(input.heading)&&b.stun<=0&&b.dive<=0)b.angle=input.heading;if(!Number.isFinite(input.heading)&&Math.hypot(move.x,move.z)>.1)b.angle=Math.atan2(move.x,move.z);if(input.jump)this.jump(b);if(input.dive){if(Math.hypot(move.x,move.z)<.1&&Number.isFinite(input.cameraHeading))b.angle=input.cameraHeading;this.dive(b,Math.sin(b.angle),Math.cos(b.angle));}
-        const usingBlock=this.round===0&&grabBlock(this,b,!!input.grab);if(input.grab&&!usingBlock&&b.stun<=0&&b.grabCooldown<=0){const victim=participants.find(o=>o!==b&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);if(victim){victim.grabbed=0.4;b.grabbed=0.35;b.grabCooldown=1.2;}}}
+        const usingBlock=this.round===0&&grabBlock(this,b,!!input.grab);
+        let held=b.heldBean===null?null:this.beans[b.heldBean];
+        if(!input.grab||usingBlock||b.stun>0||b.dive>0||!held?.alive||held.qualified||dist(b,held)>1.5||Math.abs(b.y-held.y)>=BEAN_HEIGHT)held=null;
+        if(!held&&input.grab&&!usingBlock&&b.stun<=0&&b.dive<=0&&b.grabCooldown<=0){
+          held=participants.find(o=>o!==b&&o.alive&&!o.qualified&&dist(b,o)<1.25&&Math.abs(b.y-o.y)<BEAN_HEIGHT);
+        }
+        b.heldBean=held?.id??null;
+        if(held){b.grabbed=held.grabbed=.06;b.grabCooldown=.22;}
+      }
       let len=Math.hypot(move.x,move.z);if(len>1){move.x/=len;move.z/=len;len=1;}
       const speed=(b.id===0?6.7:b.speed)*(this.round===2?0.65:1)*(b.grabbed>0?0.32:1);
       if(b.stun<=0&&b.dive<=0){const blend=Math.min(1,dt*(b.grounded?12:6));b.vx+=(move.x*speed-b.vx)*blend;b.vz+=(move.z*speed-b.vz)*blend;}
       if(len>0.1&&!(b.id===0&&Number.isFinite(input.heading)))b.angle=Math.atan2(move.x,move.z);
       b.pushIntent=move.z;
       const old={x:b.x,y:b.y,z:b.z},oldY=b.y,wasGrounded=b.grounded,impactSpeed=b.vy,previousFloor=this.floorAt(b.x,b.z,oldY);
-      b.vy-=21*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
+      b.vy-=21*dt;
+      if(this.round===2)b.vy=Math.max(b.vy,-9);
+      b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;b.grounded=false;
       if(this.round===0){collideRaceToys(this,b,old,BEAN_RADIUS);collideRideEdge(this.rides,b,old,BEAN_RADIUS);}
       const floor=this.floorAt(b.x,b.z,Math.max(oldY,b.y));
       const travel=Math.hypot(b.x-old.x,b.z-old.z),rise=floor&&previousFloor?floor.y-previousFloor.y:Infinity;
