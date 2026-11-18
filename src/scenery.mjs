@@ -4,7 +4,43 @@ import {softBox} from './soft-shapes.mjs';
 import {foamMaterial} from './foam.mjs';
 let sky;
 export function skyTexture(){
- if(sky)return sky;const canvas=document.createElement('canvas');canvas.width=16;canvas.height=512;const ctx=canvas.getContext('2d'),g=ctx.createLinearGradient(0,0,0,512);g.addColorStop(0,'#06a9ed');g.addColorStop(.46,'#19c9ed');g.addColorStop(.8,'#66e2ed');g.addColorStop(1,'#b4f3ed');ctx.fillStyle=g;ctx.fillRect(0,0,16,512);sky=new THREE.CanvasTexture(canvas);sky.colorSpace=THREE.SRGBColorSpace;return sky;
+ if(sky)return sky;
+ // A complete panorama keeps the horizon and high clouds anchored during an orbit.
+ const canvas=document.createElement('canvas');
+ canvas.width=2048;
+ canvas.height=1024;
+ const ctx=canvas.getContext('2d');
+ const gradient=ctx.createLinearGradient(0,0,0,1024);
+ for(const [stop,color] of [[0,'#278bfb'],[.33,'#18bbf1'],[.51,'#a4eff7'],[.66,'#b7dcf9'],[1,'#8bccec']])gradient.addColorStop(stop,color);
+ ctx.fillStyle=gradient;
+ ctx.fillRect(0,0,2048,1024);
+ const sunlight=ctx.createRadialGradient(530,320,2,530,320,155);
+ sunlight.addColorStop(0,'rgba(255,252,202,.88)');
+ sunlight.addColorStop(.13,'rgba(255,246,206,.56)');
+ sunlight.addColorStop(.42,'rgba(255,248,221,.12)');
+ sunlight.addColorStop(1,'rgba(255,250,222,0)');
+ ctx.fillStyle=sunlight;
+ ctx.fillRect(360,150,340,340);
+ // Scalloped banks are periodic at the panorama seam.
+ for(const [base,amplitude,color] of [[482,20,'#d4f3fc'],[496,15,'#edf9ff']]){
+  const bank=ctx.createLinearGradient(0,base,0,535);
+  bank.addColorStop(0,color);
+  bank.addColorStop(1,color+'00');
+  ctx.fillStyle=bank;
+  ctx.beginPath();
+  ctx.moveTo(0,535);
+  for(let x=0;x<=2048;x+=2){
+   const angle=x/2048*Math.PI*2;
+   const crest=Math.abs(Math.sin(angle*11+.55*Math.sin(angle*3)));
+   ctx.lineTo(x,base-amplitude*Math.sqrt(crest)-Math.sin(angle*4)*5);
+  }
+  ctx.lineTo(2048,535);
+  ctx.fill();
+ }
+ sky=new THREE.CanvasTexture(canvas);
+ sky.colorSpace=THREE.SRGBColorSpace;
+ sky.mapping=THREE.EquirectangularReflectionMapping;
+ return sky;
 }
 export function buildScenery(c,round){
  const {world,mesh,box,sphere,cylinder,material,geometries}=c;const animated=[];
@@ -31,24 +67,82 @@ export function buildScenery(c,round){
    const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;const result=foamMaterial('#ffffff',.74).clone();result.map=map;deckMaterials.set(color,result);return result;
  }
  if(round===0){
+  const arrowPlacements=[];
   const deckColors=['#12b9ef','#fa32aa','#9b43ed','#ffd12e'];
   PROFILE.forEach(([a,b,ya,yb,w],i)=>{
    const geo=softBox(w,1.1,b-a,.36).clone();geo.userData.shared=false;const vertices=geo.attributes.position;for(let j=0;j<vertices.count;j++)vertices.setY(j,vertices.getY(j)+(yb-ya)/(b-a)*vertices.getZ(j));vertices.needsUpdate=true;geo.computeVertexNormals();
    const zone=Math.min(3,Math.floor(((a+b)/2-firstZ)/courseLength*4)),m=mesh(geo,surfaceMaterial(deckColors[zone]),0,(ya+yb)/2-.55,(a+b)/2);m.castShadow=true;m.userData.ownedMaterial=true;
-   const distance=Math.hypot(b-a,yb-ya),slope=Math.atan2(yb-ya,b-a);
+   const slope=Math.atan2(yb-ya,b-a);
    // Darker side trim and pale top piping give the inflatable deck a readable edge.
    for(const x of [-w/2+.16,w/2-.16]){beam([x,ya-.67,a+.3],[x,yb-.67,b-.3],.15,'#7950ba');beam([x,ya-.12,a+.3],[x,yb-.12,b-.3],.065,'#e6fbff');}
    // Chunky yellow guard rails frame the broad racing lanes.
    for(const x of [-w/2,w/2]){beam([x,ya+.65,a],[x,yb+.65,b],.28,'#ffd12e');beam([x,ya+.18,a],[x,yb+.18,b],.24,'#ffb921');
      for(let z=a+.5;z<b;z+=7){cylinder('#ffd947',x,trackHeight(z)+.3,z,.35,1.1);sphere('#ffe983',x,trackHeight(z)+.82,z,.34,.15,.34);}}
-   for(let z=a+3;z<b-1;z+=5)for(const x of [-w*.3,w*.3]){
-    const y=trackHeight(z)+.035;const arrow=new THREE.Shape();arrow.moveTo(-.9,-.3);arrow.lineTo(0,.55);arrow.lineTo(.9,-.3);arrow.lineTo(.65,-.55);arrow.lineTo(0,.05);arrow.lineTo(-.65,-.55);arrow.closePath();const ag=new THREE.ShapeGeometry(arrow);ag.rotateX(Math.PI/2);const m=mesh(ag,'#f3ffe0',x,y,z);m.rotation.x=-Math.atan2(yb-ya,b-a);m.material.side=THREE.DoubleSide;
+   for(let z=a+3;z<b-1;z+=5){
+    for(const x of [-w*.3,w*.3])arrowPlacements.push({x,y:trackHeight(z)+.025,z,slope});
    }
    if(i%2===0)for(const x of [-w/2-.4,w/2+.4]){const z=(a+b)/2,y=trackHeight(z);cylinder('#f2ddbc',x,y/2-4,z,.4,y+8);cylinder('#b58cde',x,y-1,z,.75,.35);}
   });
+  // A single decal batch faces upward and follows each ramp. It does not cast a floating shadow.
+  const arrow=new THREE.Shape();
+  arrow.moveTo(-1,.12);
+  arrow.quadraticCurveTo(-1.04,.23,-.88,.29);
+  arrow.lineTo(0,-.26);
+  arrow.lineTo(.88,.29);
+  arrow.quadraticCurveTo(1.04,.23,1,.12);
+  arrow.lineTo(.14,-.58);
+  arrow.quadraticCurveTo(0,-.69,-.14,-.58);
+  arrow.closePath();
+  const arrowGeometry=new THREE.ShapeGeometry(arrow,5);
+  arrowGeometry.rotateX(-Math.PI/2);
+  const markings=new THREE.InstancedMesh(arrowGeometry,material('#e9fff6'),arrowPlacements.length);
+  arrowPlacements.forEach(({x,y,z,slope},index)=>{
+   transform.position.set(x,y,z);
+   transform.scale.setScalar(1);
+   transform.rotation.set(-slope,0,0);
+   transform.updateMatrix();
+   markings.setMatrixAt(index,transform.matrix);
+  });
+  transform.rotation.set(0,0,0);
+  markings.receiveShadow=true;
+  world.add(markings);
   for(const z of RACE_CHECKPOINTS){const segment=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(!segment)continue;const y=trackHeight(z),w=segment[4];box('#fff5d5',0,y+.035,z,w-.5,.035,.25);flag(-w/2-.6,y,z,'#fa32aa');flag(w/2+.6,y,z,'#9b43ed');}
   for(const p of LAUNCHERS){const y=trackHeight(p.z);cylinder('#6c4bb3',p.x,y+.08,p.z,p.r,.16);cylinder('#fa32aa',p.x,y+.18,p.z,p.r*.85,.12);const pad=mesh(geometries.ring,'#fff4ac',p.x,y+.3,p.z,1.05,1.05,1.05);pad.rotation.x=Math.PI/2;animated.push({kind:'pad',mesh:pad,y:y+.3});for(let k=0;k<3;k++){const arr=box('#fff4c1',p.x,y+.23,p.z+(k-1)*.45,.45,.05,.15);arr.rotation.y=Math.PI/4;}}
-  for(const p of PENDULUMS){const y=trackHeight(p.z),width=(PROFILE.find(s=>p.z>=s[0]&&p.z<=s[1])?.[4]??30)/2+1;beam([-width,y,p.z],[-width,y+10,p.z],.25,'#8c5dd1');beam([width,y,p.z],[width,y+10,p.z],.25,'#8c5dd1');beam([-width,y+10,p.z],[width,y+10,p.z],.35,'#fff1d2');const g=new THREE.Group();world.add(g);g.position.set(0,y+9,p.z);beam([0,0,0],[0,-7.3,0],.08,'#eee6f4',g);sphere('#fa32aa',0,-7.3,0,1.45,1.45,1.45,g);const belt=mesh(geometries.ring,'#fff3cb',0,-7.3,0,1.44,1.44,1.44,g);belt.rotation.x=Math.PI/2;animated.push({kind:'pendulum',mesh:g,phase:p.phase});}
+  for(const p of PENDULUMS){
+   const y=trackHeight(p.z);
+   const width=(PROFILE.find(s=>p.z>=s[0]&&p.z<=s[1])?.[4]??30)/2+1;
+   for(const x of [-width,width]){
+    beam([x,y,p.z],[x,y+10,p.z],.32,'#9054dc');
+    cylinder('#ffcc33',x,y+.55,p.z,.56,1.1);
+    sphere('#ffda49',x,y+10,p.z,.53,.53,.53);
+   }
+   beam([-width,y+10,p.z],[width,y+10,p.z],.35,'#ffdc62');
+   const carriage=new THREE.Group();
+   world.add(carriage);
+   carriage.position.set(0,y+9,p.z);
+   box('#7d42bd',0,.95,0,1.38,1.1,1,carriage);
+   sphere('#fff5be',0,.95,-.52,.25,.25,.085,carriage);
+   beam([0,.44,0],[0,-6.1,0],.095,'#ece3ff',carriage);
+   const canvas=document.createElement('canvas');
+   canvas.width=1024;canvas.height=512;
+   const ctx=canvas.getContext('2d');
+   const panels=['#fc348f','#ffd544','#28cfc4','#fff2ce','#7c5bed','#ff9249','#fff2ce','#13baf0'];
+   panels.forEach((color,index)=>{
+    const x=index*128;
+    ctx.fillStyle=color;ctx.fillRect(x,0,128,512);
+    const weld=ctx.createLinearGradient(x,0,x+128,0);
+    weld.addColorStop(0,'rgba(64,28,109,.23)');weld.addColorStop(.04,'rgba(255,255,255,.14)');weld.addColorStop(.12,'rgba(255,255,255,0)');weld.addColorStop(1,'rgba(64,28,109,.08)');
+    ctx.fillStyle=weld;ctx.fillRect(x,0,128,512);
+   });
+   for(const top of [0,474]){ctx.fillStyle='#fff0bc';ctx.fillRect(0,top,1024,38);}
+   const ballMaterial=foamMaterial('#ffffff',.62).clone();
+   ballMaterial.map=new THREE.CanvasTexture(canvas);
+   ballMaterial.map.colorSpace=THREE.SRGBColorSpace;
+   const ball=mesh(geometries.sphere,ballMaterial,0,-7.3,0,1.45,1.45,1.45,carriage);
+   ball.userData.ownedMaterial=true;
+   cylinder('#ffcf45',0,-5.9,0,.22,.18,carriage);
+   animated.push({kind:'pendulum',mesh:carriage,ball,phase:p.phase});
+  }
   for(let i=0;i<6;i++){const z=firstZ+courseLength*(i+.5)/6;balloon((i%2?1:-1)*43,trackHeight(z)+17+(i%3)*3,z,['#fa49b1','#ffd12e','#9758e8','#36d8bc'][i%4],.85);}
  }else{
   // Distinct toy sets frame each arena while keeping every decorative object
@@ -158,11 +252,13 @@ export function buildScenery(c,round){
    const cloud=new THREE.Group();world.add(cloud);cloud.position.set(x,y,z);
    for(const [dx,dy,dz,s] of [[-4,0,0,3],[0,1.4,0,4.1],[4.2,.1,0,3.1],[-1.6,-.65,1,3.3],[2.2,-.5,1,2.6]]){const puff=sphere('#fffef5',dx,dy,dz,s,s*.78,s*.72,cloud);puff.receiveShadow=false;puff.castShadow=false;}animated.push({kind:'cloud',mesh:cloud,x});
  }
+ const detailGeometry=new THREE.SphereGeometry(1,18,12);
  for(const [color,puffs] of batches){
-  const instances=new THREE.InstancedMesh(geometries.sphere,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
+  const geometry=puffs.some(p=>Math.max(p.sx,p.sy,p.sz)>4)?geometries.sphere:detailGeometry;
+  const instances=new THREE.InstancedMesh(geometry,foamMaterial(color,.88),puffs.length);instances.receiveShadow=true;
   puffs.forEach((p,i)=>{transform.position.set(p.x,p.y,p.z);transform.scale.set(p.sx,p.sy,p.sz);transform.updateMatrix();instances.setMatrixAt(i,transform.matrix);});instances.instanceMatrix.needsUpdate=true;instances.computeBoundingSphere();world.add(instances);
  }
  return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.rotation.x=Math.sin(time*1.9+a.phase)*.16;a.mesh.rotation.y=Math.PI/2+Math.sin(time*1.3+a.phase)*.08;}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
-     const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.mesh.rotation.z=0;
+     const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.ball.rotation.z=-x*.055;a.ball.rotation.y=Math.sin(time*.825+a.phase)*.36;
    }}}};
 }

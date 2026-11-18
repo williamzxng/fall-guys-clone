@@ -2,6 +2,59 @@ import * as THREE from './vendor/three.module.js';
 import {softCylinder,softBox} from './soft-shapes.mjs';
 const sphere=new THREE.SphereGeometry(1,48,32),cylinder=new THREE.CylinderGeometry(1,1,1,48),ring=new THREE.TorusGeometry(1,.08,16,64);
 const bodyGeometry=new THREE.CapsuleGeometry(.57,.68,20,48);
+// Each row is the center, width and depth of an elliptical cross-section.
+// The shifting centers form the bend from shoulder to palm and heel to toe.
+function moldedLimb(rows, segments, slices, thumb = false) {
+ const centerline = new THREE.CatmullRomCurve3(rows.map(([x,y,z]) => new THREE.Vector3(x,y,z)), false, 'catmullrom', .4);
+ const radii = new THREE.CatmullRomCurve3(rows.map(row => new THREE.Vector3(row[3],row[4],0)), false, 'catmullrom', .4);
+ const vertices = [], normals = [], indices = [];
+ function point(t, angle) {
+  const center = centerline.getPoint(t);
+  const radius = radii.getPoint(t);
+  // A single rounded thumb lobes toward the front and inside of the palm.
+  const thumbWeight = thumb ? Math.exp(-Math.pow((t-.29)/.155,2)) * Math.pow(Math.max(0,Math.cos(angle-2.18)),5) : 0;
+  center.x += Math.cos(angle) * radius.x * (1 + thumbWeight*.48);
+  center.z += Math.sin(angle) * radius.y * (1 + thumbWeight*.48);
+  return center;
+ }
+ for(let row=0; row<=slices; row++) {
+  const t = row/slices;
+  // Evaluate slightly inside either pole to get a stable tangent.
+  const sample = THREE.MathUtils.clamp(t,.001,.999);
+  for(let side=0; side<segments; side++) {
+   const angle = side/segments * Math.PI*2;
+   const position = point(t,angle);
+   const vertical = point(sample+.0005,angle).sub(point(sample-.0005,angle));
+   const around = point(sample,angle+.001).sub(point(sample,angle-.001));
+   const normal = vertical.cross(around).normalize();
+   vertices.push(position.x,position.y,position.z);
+   normals.push(normal.x,normal.y,normal.z);
+   if(row===slices) continue;
+   const a=row*segments+side, b=row*segments+(side+1)%segments;
+   if(row>0) indices.push(a,a+segments,b);
+   if(row<slices-1) indices.push(b,a+segments,b+segments);
+  }
+ }
+ const geometry = new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+ geometry.setIndex(indices);
+ return geometry;
+}
+const mittenRings = [
+ [.10,-.65,.075,0,0],[.10,-.62,.072,.11,.10],[.105,-.54,.065,.173,.147],
+ [.102,-.42,.04,.18,.16],[.083,-.315,.019,.144,.136],[.055,-.19,0,.145,.15],
+ [.023,-.04,0,.147,.144],[0,.071,0,.092,.086],[0,.10,0,0,0]
+];
+const footRings = [
+ [0,-.399,.098,0,0],[0,-.39,.109,.148,.213],[0,-.366,.127,.197,.26],
+ [0,-.302,.132,.215,.289],[0,-.23,.087,.202,.255],[0,-.16,.028,.145,.17],
+ [0,-.07,0,.13,.134],[0,.048,0,.103,.098],[0,.087,0,0,0]
+];
+const mittenGeometry = moldedLimb(mittenRings,32,30,true);
+const footGeometry = moldedLimb(footRings,32,30);
+mittenGeometry.userData.lowDetail = moldedLimb(mittenRings,16,16,true);
+footGeometry.userData.lowDetail = moldedLimb(footRings,16,16);
 const lowBody=new THREE.CapsuleGeometry(.57,.68,8,20),lowSphere=new THREE.SphereGeometry(1,16,12),lowCap=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);
 const capGeometry=new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2);
 const cone=new THREE.ConeGeometry(1,1,24);const cache=new Map(),patterns=new Map();
@@ -38,11 +91,11 @@ export function configureCharacterTextures(maxAnisotropy=1){
 }
 // A fitted face patch follows the capsule instead of cutting an ellipsoid through it.
 function capsuleFront(x,y){const capY=Math.max(0,Math.abs(y-1.15)-.34);return 1.05*Math.sqrt(Math.max(0,.57*.57-x*x-capY*capY));}
-function facePatch(rx,ry,offset){
- const segments=64,rings=12,vertices=[0,1.45,capsuleFront(0,1.45)+offset+.006],indices=[];
+function facePatch(rx,ry,offset,segments=64,rings=12){
+ const vertices=[0,1.45,capsuleFront(0,1.45)+offset+.017],indices=[];
  for(let r=1;r<=rings;r++)for(let s=0;s<segments;s++){
   const radius=r/rings,a=s/segments*Math.PI*2,x=Math.cos(a)*rx*radius,y=1.45+Math.sin(a)*ry*radius;
-  vertices.push(x,y,capsuleFront(x,y)+offset+.006*(1-radius*radius));
+  vertices.push(x,y,capsuleFront(x,y)+offset+.017*Math.sqrt(Math.max(0,1-radius*radius)));
  }
  for(let s=0;s<segments;s++)indices.push(0,1+s,1+(s+1)%segments);
  for(let r=1;r<rings;r++)for(let s=0;s<segments;s++){
@@ -52,6 +105,9 @@ function facePatch(rx,ry,offset){
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
 }
 const faceBorderGeometry=facePatch(.418,.382,.014),faceGeometry=facePatch(.391,.355,.037);
+faceBorderGeometry.userData.lowDetail=facePatch(.418,.382,.014,28,6);
+faceGeometry.userData.lowDetail=facePatch(.391,.355,.037,28,6);
+const eyeMaterial=new THREE.MeshPhysicalMaterial({color:'#231733',roughness:.22,clearcoat:.55,clearcoatRoughness:.18});
 function mat(color){if(!cache.has(color)){const m=new THREE.MeshPhysicalMaterial({color,roughness:.42,metalness:0,clearcoat:.28,clearcoatRoughness:.34,sheen:.1,sheenColor:'#fff4eb',sheenRoughness:.8});m.userData.shared=true;cache.set(color,m);}return cache.get(color);}
 function part(parent,geo,material,x,y,z,sx=1,sy=1,sz=1){if(geo===cylinder){geo=softCylinder(sx,sy);sz=sz/sx;sx=sy=1;}const m=new THREE.Mesh(geo,typeof material==='string'?mat(material):material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;}
 function star(c,x,y,size){c.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?size*.43:size;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);}c.closePath();c.fill();}
@@ -84,17 +140,19 @@ export function createBean(look,isHero=false){
  const faceBorder=part(head,faceBorderGeometry,look.accent,0,0,0);
  const face=part(head,faceGeometry,'#fffdf5',0,0,0);
  const eyes=[];
- for(const sign of [-1,1]){const eye=part(head,sphere,'#25263d',sign*.14,1.49,capsuleFront(sign*.14,1.49)+.062,.052,.102,.025);eyes.push(eye);if(isHero)part(eye,sphere,'#ffffff',-.2,.32,.84,.23,.16,.22);}
+ for(const sign of [-1,1]){
+  const eye=part(head,sphere,eyeMaterial,sign*.144,1.49,capsuleFront(sign*.144,1.49)+.062,.059,.108,.034);
+  eye.rotation.y=sign*.24;
+  eyes.push(eye);
+  if(isHero)part(eye,sphere,'#fff9ec',-.24,.32,.86,.24,.17,.19);
+ }
  const arms=[],legs=[],feet=[];
  for(const sign of [-1,1]){
    const arm=new THREE.Group();arm.position.set(sign*.52,1.36,0);pivot.add(arm);
-   part(arm,sphere,look.color,sign*.06,-.24,0,.17,.34,.18);
-   part(arm,sphere,look.color,sign*.09,-.45,.04,.18,.18,.18);
-   if(isHero)part(arm,sphere,look.color,-sign*.035,-.39,.13,.08,.12,.09);
+   part(arm,mittenGeometry,look.color,0,0,0,sign,1,1);
    arm.rotation.z=sign*.17;arms.push(arm);
    const leg=new THREE.Group();leg.position.set(sign*.25,.4,0);pivot.add(leg);legs.push(leg);
-   part(leg,sphere,look.color,0,-.12,0,.16,.23,.17);
-   feet.push(part(leg,sphere,look.color,0,-.25,.12,.215,.15,.29));
+   feet.push(part(leg,footGeometry,look.color,0,0,0));
  }
  // Every accessory uses the same fitted head socket, including during a tumble.
  const accessory=new THREE.Group();accessory.scale.z=1.05;head.add(accessory);let propeller=null;
@@ -179,7 +237,7 @@ export function disposeBean(bean){
 }
 export function animateBeanExtra(model,time,speed=0,state={},dt=1/60){
  const d=model.userData,blend=1-Math.exp(-dt*28),blink=(time+d.blinkOffset)%4.3,hit=state.stun>0||(state.reactionKind==='hit'&&state.reaction>.4),shut=hit||blink<.13,air=state.grounded===false;
- d.eyes.forEach((eye,i)=>{const target=shut?.016:air?.12:.102;eye.scale.y+=(target-eye.scale.y)*blend;eye.rotation.z+=((hit?(i?-.2:.2):0)-eye.rotation.z)*blend;});
+ d.eyes.forEach((eye,i)=>{const target=shut?.015:air?.125:.108;eye.scale.y+=(target-eye.scale.y)*blend;eye.rotation.z+=((hit?(i?-.2:.2):0)-eye.rotation.z)*blend;});
  if(d.propeller)d.propeller.rotation.y=time*(6+speed);
  const target=(state.stun>0?Math.sin(time*13)*.026:Math.sin(time*5.2+d.blinkOffset)*Math.min(speed*.0025,.014));
  d.hatVelocity=(d.hatVelocity||0)+((target-d.accessory.rotation.z)*72-(d.hatVelocity||0)*13)*dt;
