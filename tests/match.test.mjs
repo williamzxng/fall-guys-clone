@@ -58,7 +58,7 @@ test('a grounded bean climbs and descends ramps without sinking or jumping',()=>
 });
 test('launch pads and elevated checkpoints preserve vertical position',()=>{
  const m=new Match({seed:11});m.phase='playing';const b=m.player;b.x=LAUNCHERS[0].x;b.z=LAUNCHERS[0].z;b.y=trackHeight(b.z);m.update(1/60);assert.ok(b.vy>=15);assert.equal(b.grounded,false);
- b.y=-12;b.checkpoint=79;m.update(1/60);assert.equal(b.y,trackHeight(79)+2);
+ b.y=-12;b.checkpoint=92;m.update(1/60);assert.equal(b.y,trackHeight(92)+2);
 });
 test('camera orbit supports full rotations and camera-relative directions',()=>{
  for(const yaw of [0,Math.PI/2,Math.PI,Math.PI*1.5,Math.PI*4]){const target={x:0,y:0,z:0};const camera=orbitPosition(target,yaw,.4,10),forward=cameraRelativeInput(0,1,yaw),right=cameraRelativeInput(1,0,yaw);assert.ok(camera.x*forward.x+camera.z*forward.z<0);assert.ok(Math.abs(right.x*forward.x+right.z*forward.z)<1e-10);}
@@ -215,7 +215,7 @@ test('crowd correction cannot shove a bean inside a block or through the wall',(
 
 test('bots use both rides, push real blocks to the wall and climb them to finish',()=>{
  for(const seed of [12,40,777]){
-  const m=new Match({seed}),wheel=new Set(),seesaw=new Set();
+  const m=new Match({seed}),discs=[new Set(),new Set()],seesaw=new Set();
   let docks=0;
   m.start();
   for(let i=0;i<60*80&&m.phase!=='results';i++){
@@ -223,29 +223,29 @@ test('bots use both rides, push real blocks to the wall and climb them to finish
    for(const b of m.beans){
     if(!b.grounded || b.z<=CROSSING.takeoff || b.z>=CROSSING.landing)continue;
     const floor=m.floorAt(b.x,b.z,b.y);
-    if(floor?.kind==='wheel')wheel.add(b.id);
+    if(floor?.kind==='spinner')discs[floor.lane].add(b.id);
     if(floor?.kind==='seesaw')seesaw.add(b.id);
    }
    docks+=m.events.filter(e=>e.type==='blockDock').length;m.events=[];
   }
-  assert.ok(wheel.size>=8 && seesaw.size>=8);
+  assert.ok(discs.every(lane=>lane.size>=8));
   assert.ok(docks>=1);assert.equal(m.qualified.length,30);assert.ok(m.time<80);
-  assert.ok(m.qualified.every(id=>m.beans[id].z>=RACE_FINISH && (wheel.has(id)||seesaw.has(id))));
+  assert.ok(m.qualified.every(id=>m.beans[id].z>=RACE_FINISH && seesaw.has(id) && discs.some(lane=>lane.has(id))));
  }
 });
 
 test('the wall blocks every lane until a push block provides a climbing step',()=>{
- for(const x of [-14.3,-11,0,11,14.3]){const m=new Match({seed:1});m.survivors=[0];m.phase='playing';m.blocks=[];const b=m.player;Object.assign(b,{x,z:92,y:8,angle:0});
+ for(const x of [-14.3,-11,0,11,14.3]){const m=new Match({seed:1});m.survivors=[0];m.phase='playing';m.blocks=[];const b=m.player;Object.assign(b,{x,z:STACK_ZONE.front-2,y:8,angle:0});
   for(let i=0;i<180;i++)m.update(1/60,{z:1,jump:i%50===0,dive:i%50===20});assert.ok(b.z<STACK_ZONE.front);assert.equal(b.falls,0);
  }
  const m=new Match({seed:1});m.survivors=[0];m.phase='playing';const b=m.player,p=m.blocks[1];p.z=BLOCK_DOCK;p.docked=true;Object.assign(b,{x:p.x,z:p.z-BLOCK_SIZE/2-.5,y:8,angle:0});let mantles=0,reached=false;
- for(let i=0;i<230;i++){m.update(1/60,{z:1,jump:b.grounded});mantles+=m.events.filter(e=>e.type==='mantle').length;reached ||= b.z>94&&b.y>=12.35;m.events=[];}
- assert.ok(mantles>=1);assert.ok(reached);assert.ok(b.z>102);assert.equal(b.falls,0);
+ for(let i=0;i<230;i++){m.update(1/60,{z:1,jump:b.grounded});mantles+=m.events.filter(e=>e.type==='mantle').length;reached ||= b.z>STACK_ZONE.front&&b.y>=12.35;m.events=[];}
+ assert.ok(mantles>=1);assert.ok(reached);assert.ok(b.z>STACK_ZONE.back);assert.equal(b.falls,0);
 });
 
 test('mantling follows moving support and finishes promptly',()=>{
  const m=new Match({seed:1}),b=m.player,p=m.blocks[0];m.survivors=[0];Object.assign(b,{x:p.x,z:p.z-BLOCK_SIZE/2-.35,y:p.y+BLOCK_HEIGHT-.7,vy:0,grounded:false});assert.ok(tryMantle(m,b,{x:0,z:1}));
- for(let i=0;i<Math.ceil(MANTLE_DURATION*60)+1;i++){p.push=3;p.pushTTL=.12;updateBlocks(m,1/60);updateMantle(m,b,1/60);}assert.equal(b.mantle,null);assert.equal(b.grounded,true);assert.equal(b.y,8+BLOCK_HEIGHT);assert.ok(b.z>82);
+ for(let i=0;i<Math.ceil(MANTLE_DURATION*60)+1;i++){p.push=3;p.pushTTL=.12;updateBlocks(m,1/60);updateMantle(m,b,1/60);}assert.equal(b.mantle,null);assert.equal(b.grounded,true);assert.equal(b.y,8+BLOCK_HEIGHT);assert.ok(b.z>p.home.z-BLOCK_SIZE/2);
 });
 
 test('pop-up bumpers warn before rising and use the same physical collision shape',()=>{

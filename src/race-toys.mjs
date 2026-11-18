@@ -1,15 +1,16 @@
 // Four grounded push blocks. All contestants use the same contact and climbing rules.
 export const DOOR_ROWS=[43,51,60];
-export const STACK_ZONE={front:94,back:102,halfWidth:17,height:4.35};
+export const STACK_ZONE={front:105,back:113,halfWidth:17,height:4.35};
 export const BLOCK_SIZE=3.8,BLOCK_HEIGHT=2.25,GRAB_RANGE=3.7;
 export const BUILD_LANES=[-9,-3,3,9];
+export const BLOCK_HOME=95;
 export const BLOCK_DOCK=STACK_ZONE.front-BLOCK_SIZE/2;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export function makeRaceToys(random,ground){
  const doors=[];
  DOOR_ROWS.forEach((z,row)=>{const slots=[0,1,2,3,4];for(let i=4;i>0;i--){const j=Math.floor(random()*(i+1));[slots[i],slots[j]]=[slots[j],slots[i]];}for(let lane=0;lane<5;lane++)doors.push({id:doors.length,row,x:(lane-2)*6,y:ground(z),z,width:5.6,height:3.45,breakable:slots.slice(0,2).includes(lane),broken:false,revealed:false,brokenAt:0,hitAt:-10});});
 
- const blocks=BUILD_LANES.map((x,id)=>({id,x,z:84,y:ground(84),vx:0,vy:0,vz:0,heldBy:null,home:{x,z:84},push:0,settled:0,docked:false,dx:0,dz:0}));return {doors,blocks};
+ const blocks=BUILD_LANES.map((x,id)=>({id,x,z:BLOCK_HOME,y:ground(BLOCK_HOME),vx:0,vy:0,vz:0,heldBy:null,home:{x,z:BLOCK_HOME},push:0,settled:0,docked:false,dx:0,dz:0}));return {doors,blocks};
 }
 export function toyFloor(match,x,z,ceiling){
  let best=null;
@@ -57,10 +58,10 @@ export function collideRaceToys(match,b,old,radius){
 
 const steer=(b,x,z)=>{const dx=x-b.x,dz=z-b.z,d=Math.hypot(dx,dz);return {x:dx/Math.max(.65,d),z:dz/Math.max(.65,d)};};
 export function toyBotInput(match,b,crowd=match.active){
- if(b.z<77||b.z>108)return null;
- if(b.z>STACK_ZONE.back||b.y>=8+STACK_ZONE.height-.1&&b.z>93.5)return {x:0,z:1};
+ if(b.z<BLOCK_HOME-7||b.z>STACK_ZONE.back+6)return null;
+ if(b.z>STACK_ZONE.back||b.y>=8+STACK_ZONE.height-.1&&b.z>STACK_ZONE.front-.5)return {x:0,z:1};
  let p=match.blocks[b.pushLane];
- if(!p){const scores=match.blocks.map(p=>({p,score:distance(p,b)+crowd.filter(o=>o!==b&&o.pushLane===p.id&&o.z<94).length*.65-(p.docked?2:0)}));scores.sort((a,c)=>a.score-c.score);p=scores[0].p;b.pushLane=p.id;}
+ if(!p){const scores=match.blocks.map(p=>({p,score:distance(p,b)+crowd.filter(o=>o!==b&&o.pushLane===p.id&&o.z<STACK_ZONE.front).length*.65-(p.docked?2:0)}));scores.sort((a,c)=>a.score-c.score);p=scores[0].p;b.pushLane=p.id;}
  const front=p.z-BLOCK_SIZE/2;
  if(!p.docked){
   // Queue behind the block, spread hands across its broad face, then walk it to the wall.
@@ -69,7 +70,7 @@ export function toyBotInput(match,b,crowd=match.active){
   return {...steer(b,targetX,p.z),grab:true};
  }
  const climbX=p.x+(b.style?.pushOffset??0)*.65;
- if(b.y>=p.y+BLOCK_HEIGHT-.1){if(b.grounded&&b.z>p.z-.55)match.jump(b);return steer(b,climbX,96);}
+ if(b.y>=p.y+BLOCK_HEIGHT-.1){if(b.grounded&&b.z>p.z-.55)match.jump(b);return steer(b,climbX,STACK_ZONE.front+2);}
  if(Math.abs(b.x-climbX)>.65&&b.z<front-.3)return steer(b,climbX,Math.min(b.z,front-.9));
  if(b.grounded&&b.z>front-1.25)match.jump(b);
  return steer(b,climbX,p.z+.35);

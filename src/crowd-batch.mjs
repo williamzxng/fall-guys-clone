@@ -1,4 +1,6 @@
 import * as THREE from './vendor/three.module.js';
+import {createBean,disposeBean} from './characters.mjs';
+import {hatParts,hatMaterial} from './crowd-hats.mjs';
 
 // Bake the actual chosen patterns into one sheet. Four texels of duplicated
 // edge color around each swatch keep adjacent outfits apart in the mipmaps.
@@ -32,14 +34,18 @@ function outfitAtlas(models){
  return {material,rects};
 }
 
-function instanceSet(group,geometry,material,capacity,cast,skin){
+function instanceSet(group,geometry,material,capacity,cast,skin,hat){
  // The instance rectangles are per draw, so the two body draws need their own
  // attribute binding. All other batches use the original shared geometries.
- let rects=null;
+ let rects=null,accents=null;
+ if(skin||hat)geometry=geometry.clone();
  if(skin){
-  geometry=geometry.clone();
   rects=new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('crowdUvRect',rects);
+ }
+ if(hat){
+  accents=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('hatAccent',accents);
  }
  const mesh=new THREE.InstancedMesh(geometry,material,capacity);
  mesh.count=0;mesh.frustumCulled=false;mesh.visible=false;
@@ -49,7 +55,7 @@ function instanceSet(group,geometry,material,capacity,cast,skin){
   mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(THREE.DynamicDrawUsage);
  }
  group.add(mesh);
- return {mesh,rects};
+ return {mesh,rects,accents};
 }
 
 // Keep each bot's rig as the authoritative pose. Submit its world-space
@@ -58,37 +64,67 @@ export function batchCrowd(group,models){
  const bots=[...models].filter(model=>!model.userData.silhouetteMaterial);
  if(!bots.length)return null;
  const atlas=outfitAtlas(bots),surface=new THREE.MeshStandardMaterial({roughness:.44});
- const gloss=new THREE.MeshStandardMaterial({roughness:.22});
+ const gloss=new THREE.MeshStandardMaterial({roughness:.22}),hats=hatMaterial();
  const geometryBuckets=new Map(),actors=[];
  for(const model of bots){
-  const actor={model,parts:[]};actors.push(actor);
-  const {body,shadow,shadowCasters,eyes}=model.userData,casters=new Set(shadowCasters);
+  const d=model.userData,{body,shadow,shadowCasters,eyes}=d,casters=new Set(shadowCasters);
+  const headwear=hatParts(model);
+  const actor={model,parts:[],restore:headwear.restore,originalCasters:shadowCasters};
+  actors.push(actor);d.shadowCasters=[];
+  function register(part,geometry,material,cast,rect=null,color=part.material?.color,accent=null){
+   let materials=geometryBuckets.get(geometry);
+   if(!materials){materials=new Map();geometryBuckets.set(geometry,materials);}
+   let bucket=materials.get(material);
+   if(!bucket){bucket={geometry,material,capacity:0,casters:0,skin:!!rect,hat:!!accent};materials.set(material,bucket);}
+   bucket.capacity++;
+   if(cast){bucket.casters++;d.shadowCasters.push(part);}
+   actor.parts.push({part,bucket,rect,color,accent,layer:part.layers.mask});
+   part.layers.disableAll();
+  }
   model.traverse(part=>{
    if(!part.isMesh)return;
    const skin=part===body;
    const material=skin?atlas.material:part===shadow?shadow.material:eyes.includes(part)?gloss:surface;
-   let materials=geometryBuckets.get(part.geometry);
-   if(!materials){materials=new Map();geometryBuckets.set(part.geometry,materials);}
-   let bucket=materials.get(material);
-   if(!bucket){bucket={geometry:part.geometry,material,capacity:0,casters:0,skin};materials.set(material,bucket);}
-   bucket.capacity++;
-   if(casters.has(part))bucket.casters++;
-   actor.parts.push({part,bucket,rect:skin?atlas.rects.get(part.material.map):null,layer:part.layers.mask});
-   part.layers.disableAll();
+   register(part,part.geometry,material,casters.has(part),skin?atlas.rects.get(part.material.map):null);
   });
+  for(const {part,geometry} of headwear.parts)register(part,geometry,hats,true,null,new THREE.Color(d.look.color),new THREE.Color(d.look.accent));
  }
  const sets=[];
  for(const materials of geometryBuckets.values())for(const bucket of materials.values()){
-  bucket.lit=instanceSet(group,bucket.geometry,bucket.material,bucket.capacity,false,bucket.skin);
+  bucket.lit=instanceSet(group,bucket.geometry,bucket.material,bucket.capacity,false,bucket.skin,bucket.hat);
   sets.push(bucket.lit);
   if(bucket.casters){
-   bucket.casting=instanceSet(group,bucket.geometry,bucket.material,bucket.casters,true,bucket.skin);
+   bucket.casting=instanceSet(group,bucket.geometry,bucket.material,bucket.capacity,true,bucket.skin,bucket.hat);
    sets.push(bucket.casting);
   }
  }
  const frustum=new THREE.Frustum(),sphere=new THREE.Sphere(),projection=new THREE.Matrix4();
  const relative=new THREE.Matrix4(),inverseParent=new THREE.Matrix4();
- function sync(camera){
+ let focus=null,portrait=null;
+ function setFocus(model){
+  const desired=model?.userData.silhouetteMaterial?null:model??null;
+  if(desired===focus)return;
+  if(portrait){portrait.userData.pivot.removeFromParent();disposeBean(portrait);portrait=null;}
+  focus=desired;
+  if(!focus)return;
+  portrait=createBean(focus.userData.look,true);
+  focus.userData.pivot.add(portrait.userData.pivot);
+ }
+ function posePortrait(){
+  const from=focus.userData,to=portrait.userData;
+  for(let i=0;i<2;i++){
+   to.arms[i].quaternion.copy(from.arms[i].quaternion);
+   to.legs[i].quaternion.copy(from.legs[i].quaternion);
+   to.eyes[i].quaternion.copy(from.eyes[i].quaternion);
+   to.eyes[i].scale.copy(from.eyes[i].scale);
+  }
+  to.accessory.quaternion.copy(from.accessory.quaternion);
+  if(to.propeller)to.propeller.quaternion.copy(from.propeller.quaternion);
+  for(const mesh of to.shadowCasters)mesh.castShadow=from.body.castShadow;
+ }
+ function sync(camera,followedModel=null){
+  setFocus(followedModel);
+  if(portrait)posePortrait();
   group.updateWorldMatrix(true,false);
   inverseParent.copy(group.matrixWorld).invert();
   camera.updateWorldMatrix(true,false);
@@ -102,27 +138,34 @@ export function batchCrowd(group,models){
    sphere.radius=4*model.matrixWorld.getMaxScaleOnAxis();
    if(!frustum.intersectsSphere(sphere))continue;
    model.updateWorldMatrix(false,true);
-   for(const {part,bucket,rect} of parts){
-    if(!part.visible)continue;
-    const {mesh,rects}=part.castShadow&&bucket.casting?bucket.casting:bucket.lit;
+   for(const {part,bucket,rect,color,accent} of parts){
+    if(!part.visible||(model===focus&&part!==model.userData.shadow))continue;
+    const {mesh,rects,accents}=part.castShadow&&bucket.casting?bucket.casting:bucket.lit;
     const i=mesh.count++;
     mesh.setMatrixAt(i,relative.multiplyMatrices(inverseParent,part.matrixWorld));
-    if(mesh.instanceColor)mesh.setColorAt(i,part.material.color);
+    if(mesh.instanceColor)mesh.setColorAt(i,color);
     if(rects)rects.setXYZW(i,rect[0],rect[1],rect[2],rect[3]);
+    if(accents)accents.setXYZ(i,accent.r,accent.g,accent.b);
    }
   }
-  for(const {mesh,rects} of sets){
+  for(const {mesh,rects,accents} of sets){
    mesh.visible=mesh.count>0;
    if(!mesh.visible)continue;
    mesh.instanceMatrix.needsUpdate=true;
    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
    if(rects)rects.needsUpdate=true;
+   if(accents)accents.needsUpdate=true;
   }
  }
  function dispose(){
-  for(const {parts} of actors)for(const {part,layer} of parts)part.layers.mask=layer;
-  for(const {mesh,rects} of sets){group.remove(mesh);mesh.dispose();if(rects)mesh.geometry.dispose();}
-  atlas.material.map.dispose();atlas.material.dispose();surface.dispose();gloss.dispose();
+  setFocus(null);
+  for(const {model,parts,restore,originalCasters} of actors){
+   for(const {part,layer} of parts)part.layers.mask=layer;
+   for(const [socket,child] of restore)socket.add(child);
+   model.userData.shadowCasters=originalCasters;
+  }
+  for(const {mesh,rects,accents} of sets){group.remove(mesh);mesh.dispose();if(rects||accents)mesh.geometry.dispose();}
+  atlas.material.map.dispose();atlas.material.dispose();surface.dispose();gloss.dispose();hats.dispose();
  }
  return {sync,dispose};
 }

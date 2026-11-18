@@ -29,3 +29,36 @@ test('finishing a landing cannot cut short a stronger, active player voice', () 
   assert.equal(audio.activeVoices.get(0).priority, 3);
   assert.equal(audio.recent.has('voice:0:land'), false);
 });
+
+test('the full score loops once, fades out when muted, and resumes at the same musical position', () => {
+  const audio = new PartyAudio();
+  const sources = [];
+  const node = () => ({connect(){},disconnect(){}});
+  const gain = () => ({...node(),gain:{setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){},setTargetAtTime(){}}});
+  audio.ctx = {
+    currentTime: 4,
+    createGain: gain,
+    createBufferSource() {
+      const source = {...node(),start(time,offset){this.offset=offset;},stop(){this.stopped=true;}};
+      sources.push(source);
+      return source;
+    }
+  };
+  audio.musicBus=gain();audio.effectsBus=gain();audio.voiceBus=gain();
+  audio.score={duration:51.2};
+  audio.loadPromise=Promise.resolve();
+  audio.schedule();
+  audio.schedule();
+  assert.equal(sources.length,1);
+  assert.equal(sources[0].loop,true);
+  assert.equal(sources[0].loopEnd,51.2);
+  audio.ctx.currentTime=7.25;
+  audio.music=false;
+  audio.schedule();
+  assert.equal(sources[0].stopped,true);
+  audio.ctx.currentTime=11;
+  audio.music=true;
+  audio.schedule();
+  assert.equal(sources.length,2);
+  assert.equal(sources[1].offset,3.25);
+});

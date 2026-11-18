@@ -1,4 +1,4 @@
-import {CROSSING,newRideState,rideFloor,advanceRides,crossingInput,collideRideEdge} from './ride-rules.mjs';
+import {CROSSING,newRideState,rideFloor,advanceRides,crossingInput,collideRideEdge,hitSpinner} from './ride-rules.mjs';
 import {POP_BUMPERS,popBumperState,hexKind,HEX_LIFE,hexDeadline,carouselAngle} from './round-rules.mjs';
 import {makeRaceToys,toyFloor,grabBlock,updateBlocks,collideRaceToys,toyBotInput} from './race-toys.mjs';
 import {tryMantle,updateMantle} from './mantle.mjs';
@@ -31,14 +31,14 @@ export const ROUND_INFO = [
   {name:'Honeycomb Heights', type:'FINAL', subtitle:'Three honeycomb terraces. One golden crown.', instruction:'Keep moving! Tiles crumble beneath your feet. Fall through three layers. The last bean standing wins.', goal:'LAST BEAN WINS', count:15, target:1, limit:150},
 ];
 export const RACE_FINISH=212;
-export const RACE_CHECKPOINTS=[40,62.5,81,106,115,165,186,208];
-export const GAPS=[[34,37.5],[CROSSING.takeoff,CROSSING.landing],[110,113.5],[180,184]];
-export const TRACKS=[[-15,34],[37.5,CROSSING.takeoff],[CROSSING.landing,110],[113.5,180],[184,224]];
+export const RACE_CHECKPOINTS=[40,62.5,92,116,165,186,208];
+export const GAPS=[[34,37.5],[CROSSING.takeoff,CROSSING.landing],[180,184]];
+export const TRACKS=[[-15,34],[37.5,CROSSING.takeoff],[CROSSING.landing,180],[184,224]];
 // Collision and visible ramp geometry share this profile.
-export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,63,4,8,28],[63,CROSSING.takeoff,8,8,28],[CROSSING.landing,110,8,8,30],[113.5,137,8,8,30],[137,163,8,20,28],[163,180,20,20,30],[184,197,7,7,30],[197,207,7,11,28],[207,224,11,11,30]];
+export const PROFILE=[[-15,8,0,0,30],[8,23,0,4,30],[23,34,4,4,30],[37.5,52,4,4,30],[52,63,4,8,28],[63,CROSSING.takeoff,8,8,28],[CROSSING.landing,137,8,8,30],[137,163,8,20,28],[163,180,20,20,30],[184,197,7,7,30],[197,207,7,11,28],[207,224,11,11,30]];
 export function trackHeight(z){const s=PROFILE.find(p=>z>=p[0]&&z<=p[1]);if(s)return s[2]+(s[3]-s[2])*(z-s[0])/(s[1]-s[0]);return PROFILE.findLast(p=>z>p[1])?.[3]??0;}
-export const LAUNCHERS=[{x:-8,z:117,r:1.65},{x:8,z:117,r:1.65}];
-export const PENDULUMS=[{z:126,phase:0}];
+export const LAUNCHERS=[{x:-8,z:121,r:1.65},{x:8,z:121,r:1.65}];
+export const PENDULUMS=[{z:130,phase:0}];
 export function pendulumX(time,phase){return Math.sin(time*1.65+phase)*8;}
 export const SWEEPERS=[{x:-6,z:3,length:7,speed:1.9},{x:6,z:3,length:7,speed:-1.9},{x:-7,z:28,length:9.6,speed:1.7},{x:7,z:28,length:9.6,speed:-1.7},{x:0,z:171,length:12,speed:-1.5}];
 export const BUMPERS=[{x:-7,z:134,r:1.45},{x:7,z:134,r:1.45},{x:-7,z:190,r:1.5},{x:7,z:190,r:1.5}];
@@ -261,6 +261,7 @@ export class Match {
       b.step+=Math.hypot(b.vx,b.vz)*dt;
       if(b.grounded&&b.step-(b.voiceStep||0)>3.8){b.voiceStep=b.step;this.emit('chatter',{id:b.id});}
       if(this.round===0){
+        hitSpinner(this,b,BEAN_RADIUS);
         b.progress=Math.max(b.progress,b.z);
         const previousCheckpoint=b.checkpoint;
         if(b.grounded){const checkpoint=RACE_CHECKPOINTS.findLast(z=>b.z>z-.5);if(checkpoint)b.checkpoint=checkpoint;}

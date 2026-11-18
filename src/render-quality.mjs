@@ -18,15 +18,15 @@ export class FrameBudget {
     if (!(seconds > 0 && seconds < .5)) return false;
     this.elapsed += seconds;
     this.frames++;
-    if (this.elapsed < 1.7 || this.frames < 10) return false;
+    if (this.elapsed < .85 || this.frames < 10) return false;
     const average = this.elapsed / this.frames;
     this.elapsed = this.frames = 0;
     const before = this.scale;
-    if (average > .027) {
+    if (average > .0205) {
       this.fastWindows = 0;
       this.scale = Math.max(.72, this.scale - .14);
     } else if (average < .018) {
-      if (++this.fastWindows >= 4) {
+      if (++this.fastWindows >= 8) {
         this.scale = Math.min(1, this.scale + .14);
         this.fastWindows = 0;
       }

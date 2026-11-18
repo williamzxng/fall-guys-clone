@@ -1,5 +1,4 @@
 import * as THREE from './vendor/three.module.js';
-import {plushStar} from './soft-shapes.mjs';
 
 let backdrop;
 export function lobbyBackdrop(){
@@ -88,49 +87,10 @@ function groundingShadow(){
   return geometry;
 }
 
-export function buildWardrobeStage({world,mesh,cylinder}){
+export function buildWardrobeStage({world,mesh}){
   const shell=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.43});
   const plinth=mesh(moldedPodium(),shell,0,0,0);
   plinth.userData.ownedMaterial=true;
-  const stage=new THREE.Group();
-  stage.rotation.y=.35;
-  world.add(stage);
-  // Twin sockets mount the marquee into the rear half of the turntable.
-  const width=1.93,depth=-.89,spring=3.62;
-  for(const side of [-1,1]){
-    cylinder('#8062a8',side*width,-.055,depth,.29,.16,stage);
-    cylinder('#ffc561',side*width,.07,depth,.265,.15,stage);
-  }
-  const archPoint=t=>{
-    const arc=Math.PI*width,total=spring*2+arc,along=t*total;
-    if(along<spring)return new THREE.Vector3(-width,along,depth);
-    if(along>spring+arc)return new THREE.Vector3(width,total-along,depth);
-    const a=(along-spring)/width;
-    return new THREE.Vector3(-width*Math.cos(a),spring+width*Math.sin(a),depth);
-  };
-  class MarqueeCurve extends THREE.Curve {
-    getPoint(t,target=new THREE.Vector3()){return target.copy(archPoint(t));}
-  }
-  const curve=new MarqueeCurve(), tube=new THREE.TubeGeometry(curve,80,.155,14,false);
-  const arch=mesh(tube,'#29bbac',0,0,0,1,1,1,stage);
-  arch.castShadow=false;
-  const stripe=mesh(new THREE.TubeGeometry(curve,80,.045,8,false),'#b7ffdf',0,0,.134,1,1,1,stage);
-  stripe.castShadow=false;
-  const star=mesh(plushStar(.32,.11),'#ffce59',0,spring+width,depth+.175,1,1,1,stage);
-  star.rotation.z=-.12;star.castShadow=false;
-  const bulbs=new THREE.InstancedMesh(new THREE.SphereGeometry(1,12,8),
-    new THREE.MeshStandardMaterial({color:'#fff4cc',roughness:.29,emissive:'#ffc76a',emissiveIntensity:.17}),12);
-  const pose=new THREE.Object3D();
-  let idx=0;
-  for(let i=0;i<13;i++){
-    if(i===6)continue;
-    pose.position.copy(archPoint(.075+i*.85/12));
-    pose.position.z+=.163;
-    pose.scale.set(.069,.069,.049);pose.updateMatrix();
-    bulbs.setMatrixAt(idx++,pose.matrix);
-  }
-  bulbs.userData.ownedMaterial=true;
-  stage.add(bulbs);
   const shadowInk=new THREE.MeshBasicMaterial({color:'#4c2069',vertexColors:true,transparent:true,depthWrite:false,toneMapped:false});
   const softShadow=mesh(groundingShadow(),shadowInk,.16,-.777,-.21,3.75,3.04,1);
   softShadow.rotation.x=-Math.PI/2;
@@ -138,7 +98,7 @@ export function buildWardrobeStage({world,mesh,cylinder}){
   const floor=mesh(new THREE.PlaneGeometry(80,80),new THREE.ShadowMaterial({opacity:.23}),0,-.783,0);
   floor.rotation.x=-Math.PI/2;floor.userData.ownedMaterial=true;
   const rim=new THREE.DirectionalLight('#bdedff',1.05);
-  rim.position.set(4,5,-4);stage.add(rim);
+  rim.position.set(4,5,-4);world.add(rim);
 }
 
 export function bindTurntable(canvas,controls,canRotate,turn){

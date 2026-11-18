@@ -1,3 +1,4 @@
+import {combineFixtures} from './course-fixtures.mjs';
 import * as THREE from './vendor/three.module.js';
 import {PROFILE,RACE_CHECKPOINTS,trackHeight,LAUNCHERS,PENDULUMS,pendulumX} from './simulation.mjs';
 import {softBox} from './soft-shapes.mjs';
@@ -261,7 +262,7 @@ export function buildScenery(c,round){
    for(const [dx,dy,dz,r] of [[0,2.7,0,1.25],[-.75,2.15,.05,1],[.75,2.2,.1,1]])puff(color,x+dx*size,y+dy*size,z+dz*size,r*size,r*size,r*size);
    puff('#d3f58a',x-.3*size,y+3.4*size,z-.32*size,.43*size,.35*size,.4*size);
  }
- const mountainMaterials=new Map(),mountainPoints=Array.from({length:33},(_,i)=>{const t=i/32;return new THREE.Vector2(Math.pow(Math.cos(t*Math.PI/2),.7),t);}),mountainGeometry=new THREE.LatheGeometry(mountainPoints,64);
+ const mountainMaterials=new Map(),mountainPoints=Array.from({length:19},(_,i)=>{const t=i/18;return new THREE.Vector2(Math.pow(Math.cos(t*Math.PI/2),.7),t);}),mountainGeometry=new THREE.LatheGeometry(mountainPoints,36);
  function mountain(x,z,height,radius,color){
    if(!mountainMaterials.has(color)){
     const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1024,512);
@@ -300,7 +301,7 @@ export function buildScenery(c,round){
    const cloud=new THREE.Group();world.add(cloud);cloud.position.set(x,y,z);
    for(const [dx,dy,dz,s] of [[-4,0,0,3],[0,1.4,0,4.1],[4.2,.1,0,3.1],[-1.6,-.65,1,3.3],[2.2,-.5,1,2.6]]){const puff=sphere('#fffef5',dx,dy,dz,s,s*.78,s*.72,cloud);puff.receiveShadow=false;puff.castShadow=false;}animated.push({kind:'cloud',mesh:cloud,x});
  }
- const detailGeometry=new THREE.SphereGeometry(1,14,10);
+ const detailGeometry=new THREE.SphereGeometry(1,10,7);
  for(const [color,puffs] of batches){
    for(const large of [false,true]){
      const members=puffs.filter(p=>(Math.max(p.sx,p.sy,p.sz)>4)===large);
@@ -311,23 +312,8 @@ export function buildScenery(c,round){
      instances.computeBoundingSphere();world.add(instances);
    }
  }
- // Posts, rail fittings and trim retain their transforms and shared materials.
- // Keep each batch local so a distant stretch of track can be culled as a unit.
- const moving=new Set(animated.map(item=>item.mesh));
- const fixtures=new Map();
- for(const item of world.children.slice(firstSceneryChild)){
-   if(!item.isMesh||item.isInstancedMesh||moving.has(item)||item.children.length||item.userData.ownedMaterial||item.material.transparent)continue;
-   const key=[item.geometry.id,item.material.id,item.castShadow,item.receiveShadow,Math.floor(item.position.z/36)].join('/');
-   if(!fixtures.has(key))fixtures.set(key,[]);
-   fixtures.get(key).push(item);
- }
- for(const group of fixtures.values()){
-   if(group.length<3)continue;
-   const first=group[0],batch=new THREE.InstancedMesh(first.geometry,first.material,group.length);
-   batch.castShadow=first.castShadow;batch.receiveShadow=first.receiveShadow;
-   group.forEach((item,i)=>{item.updateMatrix();batch.setMatrixAt(i,item.matrix);world.remove(item);});
-   batch.computeBoundingSphere();world.add(batch);
- }
+ const moving=new Set(animated.flatMap(a=>a.ball?[a.mesh,a.ball]:[a.mesh]));
+ combineFixtures(world,world.children.slice(firstSceneryChild),moving);
  return {update(time){for(const a of animated){if(a.kind==='candyWheel')a.mesh.rotation.z=time*.24+a.phase;if(a.kind==='carousel')a.mesh.rotation.y=time*.18+a.phase;if(a.kind==='bee'){a.mesh.position.y=a.y+Math.sin(time*.8+a.phase)*.65;a.mesh.rotation.z=Math.sin(time*.7+a.phase)*.045;}if(a.kind==='windmill')a.mesh.rotation.z=-time*.35;if(a.kind==='cloud')a.mesh.position.x=a.x+Math.sin(time*.06+a.x)*2;if(a.kind==='tree')a.mesh.rotation.z=Math.sin(time*.8+a.phase)*.035;if(a.kind==='pennant'){a.mesh.quaternion.copy(a.base);a.mesh.rotateX(Math.sin(time*1.9+a.phase)*.17);}if(a.kind==='balloon'){a.mesh.position.y=a.y+Math.sin(time*.5+a.y)*.5;a.mesh.rotation.z=Math.sin(time*.3+a.y)*.04;}if(a.kind==='pad')a.mesh.position.y=a.y+Math.sin(time*6)*.06;if(a.kind==='pendulum'){// Keep the visual ball aligned with the collision position.
      const x=pendulumX(time,a.phase);a.mesh.position.x=x;a.ball.rotation.z=-x*.055;a.ball.rotation.y=Math.sin(time*.825+a.phase)*.36;
    }}}};
