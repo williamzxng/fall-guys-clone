@@ -230,7 +230,7 @@ export class Match {
     if(this.phase==='countdown'){this.countdown-=dt;if(this.countdown<=0){this.phase='playing';if(this.round===2){for(const pad of this.startPads)pad.active=false;for(const b of this.participants){b.vy=3.2;b.grounded=false;this.emit('jump',{id:b.id});}}this.emit('go');}return;}
     if(this.phase!=='playing')return;
     this.time+=dt;
-    if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>hexDeadline(tile)&&tile.life===Infinity)tile.life=2.4;}
+    if(this.round===2)for(const tile of this.tiles){if(Number.isFinite(tile.life)){tile.life-=dt;if(tile.life<=0)tile.active=false;}if(this.time>hexDeadline(tile)&&tile.life===Infinity){tile.warningDuration=2.4;tile.life=tile.warningDuration;}}
     if(this.round===0)updateBlocks(this,dt);
     const participants=this.active;
     if(this.round===0)advanceRides(this.rides,participants,dt);
@@ -267,7 +267,7 @@ export class Match {
       // rather than requiring downward world velocity or comparing with the old height.
       const slopeCross=connected&&oldY>=previousFloor.y-.08&&b.y<=floor.y&&b.vy<=rise/dt;
       const landing=floor&&((b.y<=floor.y&&b.vy<=0&&oldY>=floor.y-.15)||slopeCross||(wasGrounded&&connected&&b.vy<=0));
-      if(landing){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.life=HEX_LIFE[floor.kind]??1.05;this.emit('crumble',{id:b.id});}if(!wasGrounded&&impactSpeed< -11&&b.bounceCooldown<=0){b.vy=Math.min(2.5,-impactSpeed*.16);b.grounded=false;b.bounceCooldown=.45;this.emit('bounce',{id:b.id,force:-impactSpeed});}}
+      if(landing){b.y=floor.y;b.vy=0;b.grounded=true;if(!wasGrounded&&impactSpeed< -2)this.emit('land',{id:b.id,force:-impactSpeed});if(this.round===2&&floor.life===Infinity){floor.warningDuration=HEX_LIFE[floor.kind]??1.05;floor.life=floor.warningDuration;this.emit('crumble',{id:b.id});}if(!wasGrounded&&impactSpeed< -11&&b.bounceCooldown<=0){b.vy=Math.min(2.5,-impactSpeed*.16);b.grounded=false;b.bounceCooldown=.45;this.emit('bounce',{id:b.id,force:-impactSpeed});}}
       if(this.round===2&&b.grounded&&floor?.kind==='spring'&&b.bounceCooldown<=0){b.vy=8.6;b.grounded=false;b.bounceCooldown=.85;this.emit('launch',{id:b.id});}
       if(tryMantle(this,b,move))continue;
       b.step+=Math.hypot(b.vx,b.vz)*dt;

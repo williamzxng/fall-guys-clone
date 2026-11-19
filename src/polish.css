@@ -81,8 +81,13 @@
 @media(prefers-reduced-motion:reduce){#qualBanner{animation:none}}
 .welcome h1.game-logo{-webkit-text-stroke:0}
 
-/* A fast qualification stamp while the live camera continues into spectating. */
-#qualBanner{top:15%;animation:qualify-pop .2s ease-out}
+#qualBanner{top:49%;left:50%;max-width:94vw;transform:translate(-50%,-50%) rotate(-3deg);animation:none}
+#qualBanner:not(.hidden) strong{animation:stamp-in .22s ease-out}
+#qualBanner span{overflow-wrap:anywhere;white-space:normal}
+#qualBanner[data-kind="eliminated"] strong{background:linear-gradient(130deg,#684fa0,#4a387e);text-shadow:0 3px #38285e;box-shadow:0 6px #362353}
+#qualBanner[data-kind="winner"] strong{background:linear-gradient(135deg,#ffe992,#ffc748);color:#603475;text-shadow:0 2px #fff1bc;box-shadow:0 6px #ac692f}
+@keyframes stamp-in{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){#qualBanner:not(.hidden) strong{animation:none}}
 #qualBanner strong{font-size:clamp(28px,4vw,48px);padding:10px 30px;border-width:3px;border-radius:20px}
 #qualBanner i{display:none}#qualBanner span{font-size:11px;margin-bottom:5px}
 
