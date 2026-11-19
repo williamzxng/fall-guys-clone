@@ -324,7 +324,7 @@ function finishTour(){if(!tour)return;applyCourseShot(1);tour=null;$('#courseTou
 function showAnnouncement(kind,caption){
   if(announcement){announcementQueue.push({kind,caption});return;}
   const title={qualified:'QUALIFIED!',eliminated:'ELIMINATED',winner:'WINNER!'};
-  announcement={kind,until:performance.now()+(kind==='qualified'?2450:kind==='winner'?2300:1800)};
+  announcement={kind,until:performance.now()+(kind==='qualified'?2000:kind==='winner'?2300:1800)};
   autoRun=false;keys.clear();jumpQueued=diveQueued=mouseGrab=false;
   toastUntil=0;$('#toast').classList.remove('show');
   const banner=$('#qualBanner');
@@ -614,11 +614,13 @@ function bindEvents(){
 try{
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(renderScale(preferences.quality,true,innerWidth,innerHeight,devicePixelRatio));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=preferences.quality!=='low';renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=.96;$('#world').appendChild(renderer.domElement);
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.22,420);
-  scene.add(new THREE.HemisphereLight('#e1f1ff','#ffcff0',1.04));const sun=new THREE.DirectionalLight('#fff9f0',2.85);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:95});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;sun.shadow.bias=-.00005;sun.shadow.radius=1.1;sun.shadow.intensity=.9;scene.add(sun);scene.add(sun.target);
+  // Warm reflected light lifts the underside; the cool side light separates curved edges.
+  scene.add(new THREE.HemisphereLight('#deefff','#ffdbeb',1.09));
+  const sun=new THREE.DirectionalLight('#fff9f0',2.85);sunLight=sun;sun.position.set(12,22,10);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,near:.5,far:95});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;sun.shadow.bias=-.00005;sun.shadow.radius=1.1;sun.shadow.intensity=.9;scene.add(sun);scene.add(sun.target);
   const studio=new THREE.Scene();studio.background=new THREE.Color('#c4e2ed');
   for(const [x,y,z,color,sx,sy] of [[-6,8,3,'#fff6df',10,8],[6,5,-4,'#e9f9ff',9,7],[0,10,0,'#ffffff',12,10]]){const panel=new THREE.Mesh(new THREE.PlaneGeometry(sx,sy),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));panel.position.set(x,y,z);panel.lookAt(0,1,0);studio.add(panel);}
-  const pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(studio,.03);scene.environment=environment.texture;scene.environmentIntensity=.18;pmrem.dispose();studio.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
-  const fill=new THREE.DirectionalLight('#d3ecff',.40);fill.position.set(-10,8,-10);scene.add(fill);
+  const pmrem=new THREE.PMREMGenerator(renderer),environment=pmrem.fromScene(studio,.03);scene.environment=environment.texture;scene.environmentIntensity=.22;pmrem.dispose();studio.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
+  const fill=new THREE.DirectionalLight('#cceaff',.46);fill.position.set(-10,5,-7);scene.add(fill);
   renderer.shadowMap.autoUpdate=true;
   configureCharacterTextures(renderer.capabilities.getMaxAnisotropy());post=createSunshine(renderer,scene,camera);
   buildLobby();refreshCreator();bindEvents();$('#loading').classList.add('hidden');requestAnimationFrame(frame);

@@ -10,9 +10,10 @@ body:not(.playing){background:#8460ed}
 #lobby .welcome h1.game-logo{font-size:clamp(92px,12vw,230px);line-height:.87;letter-spacing:-.065em;margin:0 0 40px;transform:rotate(-5deg);color:#ff48ae;-webkit-text-stroke:5px #fff7ef;paint-order:stroke fill;text-shadow:0 3px 0 #ff9ed4,0 8px 0 #cb1788,0 16px 0 #711d96,0 22px 30px #45208760}
 #lobby .game-logo>span+span{color:#ffdb53;text-shadow:0 3px 0 #fff09a,0 8px 0 #efa92d,0 16px 0 #711d96,0 22px 30px #45208760}
 #lobby .logo-spark{color:#fff5bf;font-size:.25em;margin:10px 0 0 4px;-webkit-text-stroke:0;text-shadow:0 3px 0 #794ab7}
-#lobby .lobby-actions{position:static;transform:none;width:fit-content;max-width:100%;gap:16px;text-align:center}
+#lobby .lobby-actions{position:static;transform:none;width:clamp(190px,24vw,416px);max-width:100%;gap:16px;text-align:center}
 #lobby .primary-button{border:3px solid #ffbae3;border-radius:30px;background:linear-gradient(#ff71c3 0%,#ff40ab 45%,#ec2499 100%);padding:19px 25px;font-size:clamp(23px,2.4vw,38px);box-shadow:inset 0 3px 2px #fff5,0 7px 0 #99116f,0 12px 0 #58218455,0 18px 35px #3f1a7435}
-#lobby #playButton{width:auto;max-width:100%;gap:clamp(10px,1.8vw,28px);white-space:nowrap}
+#lobby #playButton{width:100%;max-width:100%;font-weight:900;gap:clamp(10px,1.8vw,28px);white-space:nowrap}
+@media(min-width:701px){#lobby #playButton{font-size:clamp(25px,2.55vw,42px);padding:clamp(16px,1.5vw,22px) clamp(20px,2vw,34px)}}
 #lobby .primary-button>span{font-size:1.15em}
 #lobby .primary-button:hover{transform:translateY(-3px);filter:brightness(1.06)}
 #lobby .look-actions{justify-content:center}
