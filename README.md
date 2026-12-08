@@ -52,5 +52,3 @@ For manual QA, start a show, confirm the player can jump and cross an obstacle, 
 ## Gameplay preview
 
 https://github.com/user-attachments/assets/cfea16ce-91f5-43ce-a9d7-58d151f4bb89
-
-[Watch the original recording on X](https://x.com/willz4400/status/2123817314567192798).
