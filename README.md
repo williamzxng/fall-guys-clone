@@ -18,39 +18,19 @@ Bean Bash is a browser obstacle-course game with one player and 59 simulated opp
 
 Start with the race if you want to test ramps, jumping, or block pushing. Follow through to the finale when testing round transitions or spectators.
 
-## How a show is built
+## Build process
 
-1. **Build courses around shared simulation constants.** The simulation defines track segments, heights, gaps, checkpoints, and obstacle positions. The scene builds their visible counterparts. If you move a prop involved in collision, check both its visual placement and the matching simulation geometry.
-2. **Run the contestants on the same rules.** The browser advances a `Match` at 60 ticks per second. Players and bots share movement, collisions, checkpoints, and obstacles. Bot styles vary their timing, route choice, and tolerance for risk, so opponents still compete without all making the same move.
-3. **Apply a different rule set per round.** The race qualifies finishers. The survival round advances the remaining players, and the finale removes floor tiles as the field narrows. Round rules and qualification limits are testable without drawing a frame.
-4. **Present the full field.** Three.js renders procedural characters and courses. The presentation code handles the orbit camera, lobby, round introductions, spectators, and result screens. Crowd batching and adaptive render scale reduce the cost of drawing a busy arena.
+I wanted to see how much of a full obstacle-course show I could run in the browser. I put the player and 59 bots in one simulation with shared movement, collisions and checkpoints. Bots vary in when they react, how they pick a route and how much risk they'll take.
 
-## Find your way around the code
+The three rounds use different rules for racing, surviving and staying above the disappearing tiles. Three.js renders the courses and characters, with crowd batching and adaptive render scale to keep a busy arena manageable.
 
-| File | Responsibility |
-| --- | --- |
-| [src/main.mjs](src/main.mjs) | Browser entry point, scene updates, fixed-step loop, UI, and camera |
-| [src/simulation.mjs](src/simulation.mjs) and [bot-style.mjs](src/bot-style.mjs) | Match, movement, obstacles, competitors, and bot variation |
-| [src/round-rules.mjs](src/round-rules.mjs) and [ride-rules.mjs](src/ride-rules.mjs) | Elimination logic and moving-platform behavior |
-| [src/characters.mjs](src/characters.mjs), [course-fixtures.mjs](src/course-fixtures.mjs), and [scenery.mjs](src/scenery.mjs) | Character geometry, course props, and rendering |
-| [scripts/build.mjs](scripts/build.mjs) | Copies source and vendors the Three.js modules into `dist/` |
+## What I learned
 
-## Run and check a change
-
-Use Node.js 22 or newer and a browser with WebGL 2.
-
-```sh
-npm ci
-npm run build
-npm run dev
-```
-
-Open `http://127.0.0.1:5173/`. The local server serves the built `dist/` directory, so rerun the build after editing `src/`. In another shell run `npm test` to check race movement, bot behavior, ride rules, match progression, and audio. The [Pages workflow](.github/workflows/pages.yml) builds and publishes from `main`.
-
-For manual QA, start a show, confirm the player can jump and cross an obstacle, then check qualification and spectator flow. For audio assets, refer to the [soundtrack sample credits](src/audio-assets/CREDITS.md).
+I learned how much personality bots can get from timing and route choice under the same movement rules. It's also easy for the drawn course and the simulation to get out of step. If a platform moves, its visible position, collisions and the bots' decisions all have to agree.
 
 ## Gameplay preview
 
 https://github.com/user-attachments/assets/cfea16ce-91f5-43ce-a9d7-58d151f4bb89
 
-[Watch the original recording on X](https://x.com/willz4400/status/2123817314567192798).
+[Soundtrack sample credits](src/audio-assets/CREDITS.md)
+
