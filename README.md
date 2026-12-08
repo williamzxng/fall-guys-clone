@@ -1,6 +1,6 @@
 # Bean Bash
 
-[Play Bean Bash](https://williamzxng.github.io/fall-guys-clone/)
+[Play Bean Bash](https://williamzxng.github.io/fall-guys-clone/) · [Watch the demo clip on X](https://x.com/willz4400/status/2123817314567192798)
 
 Customize your bean and take on 59 bots in three elimination rounds. Race through Jellybean Junction, dodge the spinning beams in Lollipop Loop, then outlast the other finalists on crumbling honeycomb tiles.
 
